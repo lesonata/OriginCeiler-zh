@@ -69,6 +69,9 @@ import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
+/** Neutral value of the launcher icon size setting: at it, the icon-scale hooks must stay inert. */
+private const val LAUNCHER_ICON_SCALE_DEFAULT = 100
+
 class CircleToSearchHook : IXposedHookLoadPackage {
 
     private var lastAssistantLaunch = 0L
@@ -82,6 +85,19 @@ class CircleToSearchHook : IXposedHookLoadPackage {
     private val launcherIconBaseScaleY = Collections.synchronizedMap(WeakHashMap<View, Float>())
     private val launcherIconObserverInstalled = AtomicBoolean(false)
     private val launcherIconInternalScale = ThreadLocal<Boolean>()
+    /**
+     * The user icon scale, read once and refreshed by [installLauncherIconSizeObserver]. At its
+     * default the icon-size feature must not touch any icon at all: the scale setters / getters and
+     * ViewPropertyAnimator hooks below are on the per-frame path of vivo's folder and press
+     * animations, and every pass used to cost a Settings query plus an ancestor walk.
+     */
+    @Volatile
+    private var launcherIconScalePercent = LAUNCHER_ICON_SCALE_DEFAULT
+    @Volatile
+    private var launcherIconScaleResolved = false
+    /** The process Application is a singleton: the launcher's per-frame hooks used to reflect it again. */
+    @Volatile
+    private var cachedApplication: Application? = null
     private var launcherIconPack: LauncherIconPack? = null
     private val loggedColorOsIcons = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private val aospVolumeDialogs = Collections.synchronizedMap(WeakHashMap<Any, Any>())
@@ -2457,7 +2473,7 @@ class CircleToSearchHook : IXposedHookLoadPackage {
     private fun resolveSettingsSymbolTypeface(context: Context): Typeface? {
         settingsSymbolTypeface?.let { return it }
         val moduleContext = runCatching {
-            context.createPackageContext("dev.unvoid.originceiler", Context.CONTEXT_IGNORE_SECURITY)
+            context.createPackageContext(BuildConfig.APPLICATION_ID, Context.CONTEXT_IGNORE_SECURITY)
         }.getOrNull() ?: return null
         return runCatching { Typeface.createFromAsset(moduleContext.assets, "MaterialSymbolsRounded.ttf") }
             .getOrNull()
@@ -2681,7 +2697,7 @@ class CircleToSearchHook : IXposedHookLoadPackage {
                 "com.vivo.musicmixcard",
                 "com.android.systemui",
                 "com.vivo.systemuiplugin",
-                "dev.unvoid.originceiler"
+                BuildConfig.APPLICATION_ID
             )) return false
         val notification = sbn.notification
         return notification.category == Notification.CATEGORY_TRANSPORT ||
@@ -2786,9 +2802,13 @@ class CircleToSearchHook : IXposedHookLoadPackage {
                     launcherIconViews[view] = true
                     launcherIconBaseScaleX.putIfAbsent(view, 1f)
                     launcherIconBaseScaleY.putIfAbsent(view, 1f)
-                    disableLauncherIconClipping(view)
+                    if (!launcherIconScaleResolved) refreshLauncherIconScale(view.context)
                     installLauncherIconSizeObserver(view)
-                    applyLauncherIconSize(view)
+                    // At the default size the launcher's own transforms and clipping stay untouched:
+                    // scaling icons and opening their cells is only ours while the user asks for it.
+                    if (launcherIconScalePercent == LAUNCHER_ICON_SCALE_DEFAULT) return
+                    disableLauncherIconClipping(view)
+                    applyLauncherIconSize(view, 1f)
                 }
             }
         )
@@ -2798,13 +2818,17 @@ class CircleToSearchHook : IXposedHookLoadPackage {
                 methodName,
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (launcherIconScalePercent == LAUNCHER_ICON_SCALE_DEFAULT) return
                         if (launcherIconInternalScale.get() == true) return
                         val view = param.thisObject as? View ?: return
                         if (!launcherIconViews.containsKey(view)) return
                         val requested = param.args.firstOrNull() as? Float ?: return
                         if (methodName == "setScaleX") launcherIconBaseScaleX[view] = requested
                         else launcherIconBaseScaleY[view] = requested
-                        if (isWorkspaceLauncherIcon(view)) param.args[0] = requested * launcherIconScale(view)
+                        // The workspace verdict is re-checked on the custom-size path so a view
+                        // dragged into a folder or a drag layer stops being scaled, exactly as
+                        // before; at the default size this hook never reaches it.
+                        if (isWorkspaceLauncherIcon(view)) param.args[0] = requested * launcherIconScalePercent / 100f
                     }
                 }
             )
@@ -2818,6 +2842,7 @@ class CircleToSearchHook : IXposedHookLoadPackage {
                 methodName,
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
+                        if (launcherIconScalePercent == LAUNCHER_ICON_SCALE_DEFAULT) return
                         if (launcherIconInternalScale.get() == true) return
                         val view = param.thisObject as? View ?: return
                         if (!launcherIconViews.containsKey(view) || !isWorkspaceLauncherIcon(view)) return
@@ -2842,25 +2867,29 @@ class CircleToSearchHook : IXposedHookLoadPackage {
         val viewField = runCatching { animator.getDeclaredField("mView").apply { isAccessible = true } }.getOrNull() ?: return
         fun animatedIcon(param: XC_MethodHook.MethodHookParam): View? {
             val view = runCatching { viewField.get(param.thisObject) as? View }.getOrNull() ?: return null
+            // Membership narrows the candidates, the workspace verdict keeps the custom size from
+            // leaking onto a view that was dragged out of the workspace since it attached.
             return view.takeIf { launcherIconViews.containsKey(it) && isWorkspaceLauncherIcon(it) }
         }
         XposedBridge.hookAllMethods(animator, "setValue", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
+                if (launcherIconScalePercent == LAUNCHER_ICON_SCALE_DEFAULT) return
                 val property = param.args.getOrNull(0) as? Int ?: return
                 if (property != scaleX && property != scaleY) return
                 val view = animatedIcon(param) ?: return
                 val requested = param.args.getOrNull(1) as? Float ?: return
                 if (property == scaleX) launcherIconBaseScaleX[view] = requested else launcherIconBaseScaleY[view] = requested
-                param.args[1] = requested * launcherIconScale(view)
+                param.args[1] = requested * launcherIconScalePercent / 100f
             }
         })
         XposedBridge.hookAllMethods(animator, "getValue", object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
+                if (launcherIconScalePercent == LAUNCHER_ICON_SCALE_DEFAULT) return
                 val property = param.args.getOrNull(0) as? Int ?: return
                 if (property != scaleX && property != scaleY) return
                 val view = animatedIcon(param) ?: return
                 val value = param.result as? Float ?: return
-                val factor = launcherIconScale(view)
+                val factor = launcherIconScalePercent / 100f
                 if (factor > 0f) param.result = value / factor
             }
         })
@@ -2868,42 +2897,60 @@ class CircleToSearchHook : IXposedHookLoadPackage {
 
     private fun installLauncherIconSizeObserver(view: View) {
         if (!launcherIconObserverInstalled.compareAndSet(false, true)) return
-        view.context.applicationContext.contentResolver.registerContentObserver(
+        val context = view.context.applicationContext
+        context.contentResolver.registerContentObserver(
             Settings.Global.getUriFor("originroottoolbox_launcher_icon_size"),
             false,
             object : ContentObserver(mainHandler) {
                 override fun onChange(selfChange: Boolean) {
+                    val previousPercent = launcherIconScalePercent
+                    refreshLauncherIconScale(context)
+                    if (launcherIconScalePercent == previousPercent) return
+                    val previousFactor = previousPercent / 100f
+                    val custom = launcherIconScalePercent != LAUNCHER_ICON_SCALE_DEFAULT
                     synchronized(launcherIconViews) {
                         launcherIconViews.keys.toList()
                     }.forEach { icon ->
-                        if (icon.isAttachedToWindow && isWorkspaceLauncherIcon(icon)) {
-                            disableLauncherIconClipping(icon)
-                            applyLauncherIconSize(icon)
-                        }
+                        if (!icon.isAttachedToWindow || !isWorkspaceLauncherIcon(icon)) return@forEach
+                        if (custom) disableLauncherIconClipping(icon)
+                        applyLauncherIconSize(icon, previousFactor)
                     }
                 }
             }
         )
     }
 
-    private fun applyLauncherIconSize(view: View) {
-        val factor = launcherIconScale(view)
+    /**
+     * Writes the user scale on top of the launcher's own value, but only while the view really
+     * holds what we had applied: mid native animation the launcher drives the scale itself, and
+     * overwriting it would leave the stale (pre-animation) base behind. The launcher's next write
+     * re-applies the factor instead.
+     */
+    private fun applyLauncherIconSize(view: View, previousFactor: Float) {
+        val factor = launcherIconScalePercent / 100f
+        val baseX = launcherIconBaseScaleX[view] ?: 1f
+        val baseY = launcherIconBaseScaleY[view] ?: 1f
         launcherIconInternalScale.set(true)
         try {
-            view.scaleX = (launcherIconBaseScaleX[view] ?: 1f) * factor
-            view.scaleY = (launcherIconBaseScaleY[view] ?: 1f) * factor
+            // Read the real animated values, not the base values returned by our getter hooks.
+            if (view.scaleX != baseX * previousFactor || view.scaleY != baseY * previousFactor) return
+            view.scaleX = baseX * factor
+            view.scaleY = baseY * factor
             view.invalidate()
         } finally {
             launcherIconInternalScale.remove()
         }
     }
 
-    private fun launcherIconScale(view: View): Float {
-        return Settings.Global.getInt(
-            view.context.contentResolver,
-            "originroottoolbox_launcher_icon_size",
-            100
-        ).coerceIn(70, 150) / 100f
+    private fun refreshLauncherIconScale(context: Context) {
+        launcherIconScalePercent = runCatching {
+            Settings.Global.getInt(
+                context.contentResolver,
+                "originroottoolbox_launcher_icon_size",
+                LAUNCHER_ICON_SCALE_DEFAULT
+            )
+        }.getOrDefault(LAUNCHER_ICON_SCALE_DEFAULT).coerceIn(70, 150)
+        launcherIconScaleResolved = true
     }
 
     private fun isWorkspaceLauncherIcon(view: View): Boolean {
@@ -2922,7 +2969,9 @@ class CircleToSearchHook : IXposedHookLoadPackage {
         repeat(12) {
             val parentView = parent as? View ?: return false
             val name = parentView.javaClass.name
-            val resource = runCatching {
+            // Only a view that carries a resource id can be matched by entry name; asking for the
+            // entry of an id-less view (NO_ID / 0) throws once per walked ancestor.
+            val resource = if (parentView.id <= 0) "" else runCatching {
                 parentView.resources.getResourceEntryName(parentView.id)
             }.getOrNull().orEmpty()
             if (name.contains("CellLayout", true) ||
@@ -3083,8 +3132,14 @@ class CircleToSearchHook : IXposedHookLoadPackage {
 
     private fun isPixelHomeSurface(view: View): Boolean {
         val name = view.javaClass.name
-        val resourceName = runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull().orEmpty()
-        return name.contains("workspace", true) || name.contains("hotseat", true) || name.contains("dock", true) || name.contains("simpleindicator", true) || name.contains("pageindicator", true) || resourceName.contains("indicator", true)
+        if (name.contains("workspace", true) || name.contains("hotseat", true) || name.contains("dock", true) ||
+            name.contains("simpleindicator", true) || name.contains("pageindicator", true)
+        ) return true
+        // The entry name only ever mattered for the indicator; every other view of the launcher
+        // used to pay a throwing resource lookup here, once per setTranslationY / layout call.
+        if (view.id <= 0) return false
+        return runCatching { view.resources.getResourceEntryName(view.id) }
+            .getOrNull().orEmpty().contains("indicator", true)
     }
 
     private fun isPixelDockSurface(view: View): Boolean {
@@ -3348,8 +3403,11 @@ class CircleToSearchHook : IXposedHookLoadPackage {
         return null
     }
 
-    private fun currentApplication(): Application? = runCatching {
-        val activityThread = Class.forName("android.app.ActivityThread")
-        activityThread.getDeclaredMethod("currentApplication").invoke(null) as Application
-    }.getOrNull()
+    private fun currentApplication(): Application? {
+        cachedApplication?.let { return it }
+        return runCatching {
+            val activityThread = Class.forName("android.app.ActivityThread")
+            activityThread.getDeclaredMethod("currentApplication").invoke(null) as Application
+        }.getOrNull()?.also { cachedApplication = it }
+    }
 }

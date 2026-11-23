@@ -41,7 +41,10 @@ object OtaUpdaterHook {
     const val EXTRA_SOURCE = "source"
     const val EXTRA_TYPE = "type"
 
-    private const val MODULE_PACKAGE = "dev.unvoid.originceiler"
+    private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
+    // The receiver class lives in the compiled namespace, which the applicationId change does not
+    // touch, so it must not be derived from MODULE_PACKAGE.
+    private const val OTA_CAPTURE_RECEIVER_CLASS = "dev.unvoid.originceiler.OtaCaptureReceiver"
     private const val SETTINGS_CACHE_MS = 2_000L
 
     private val zipUrl = Regex("""https?://[^\s"'<>\\]+?\.zip(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
@@ -187,7 +190,7 @@ object OtaUpdaterHook {
         val dedupeKey = if (version != null) "$url#v" else url
         if (!reported.add(dedupeKey)) return
         val intent = Intent(ACTION_OTA_FOUND)
-            .setComponent(ComponentName(MODULE_PACKAGE, "$MODULE_PACKAGE.OtaCaptureReceiver"))
+            .setComponent(ComponentName(MODULE_PACKAGE, OTA_CAPTURE_RECEIVER_CLASS))
             .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
             .putExtra(EXTRA_URL, url)
             .putExtra(EXTRA_VERSION, version)

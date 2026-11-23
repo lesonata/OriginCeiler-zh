@@ -123,7 +123,7 @@ class MaterialOriginOsStatusFontHook {
 
     companion object {
         const val SETTING_ENABLED = "originroottoolbox_material_originos_google_sans_flex"
-        private const val MODULE_PACKAGE = "dev.unvoid.originceiler"
+        private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
         private const val FONT_ASSET = "fonts/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf"
         private val installed = AtomicBoolean(false)
         private val applying = ThreadLocal<Boolean>()

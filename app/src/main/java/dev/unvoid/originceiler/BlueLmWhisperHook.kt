@@ -1087,7 +1087,7 @@ internal class BlueLmWhisperHook(private val classLoader: ClassLoader) {
     private companion object {
         const val COPILOT_RECOGNITION_SERVICE =
             "com.vivo.ai.copilot.framework.wakeup.CopilotRecognitionService"
-        const val MODULE_PACKAGE = "dev.unvoid.originceiler"
+        val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
         const val BLUE_LM_PACKAGE = "com.vivo.ai.copilot"
         const val APP_LAUNCH_UTILS =
             "com.vivo.ai.copilot.base.tool.launcher.AppLaunchUtils"

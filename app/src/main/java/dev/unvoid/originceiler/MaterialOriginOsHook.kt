@@ -338,7 +338,7 @@ class MaterialOriginOsHook {
         const val SETTING_ENABLED = "originroottoolbox_material_originos_notifications"
         const val SETTING_STATUS_BAR = "originroottoolbox_material_originos_statusbar"
         const val SETTING_VOLUME = "originroottoolbox_material_originos_volume"
-        private const val MODULE_PACKAGE = "dev.unvoid.originceiler"
+        private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
         private val batteryLevel = Regex("_20_(\\d{2})(?:_|$)")
         private val batteryStatic = Regex("_20(?:_static)?_(?:color|white)$")
         private val batteryPrefixes = listOf(

@@ -16,7 +16,7 @@ object LockscreenClockRuntime {
     private const val HYPEROS_GLOBAL_FONT_SHA = "0ddef90648998900175cfdca9a6f087a2544c182f130b0ad4f7e94a03a115e79"
     private const val FLYME_UI_ASSET = "ui/editor-ui.apk"
     private const val FLYME_UI_SHA_ASSET = "ui/editor-ui.sha256"
-    private const val MODULE_PACKAGE = "dev.unvoid.originceiler"
+    private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
 
     @Volatile
     private var moduleApkPath: String? = null

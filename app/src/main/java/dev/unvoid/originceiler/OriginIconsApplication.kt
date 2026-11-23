@@ -17,6 +17,9 @@ class OriginIconsApplication : Application() {
         val preferences = getSharedPreferences("module_runtime", 0)
         if (preferences.getInt("version_code", -1) == BuildConfig.VERSION_CODE) return
         preferences.edit().putInt("version_code", BuildConfig.VERSION_CODE).apply()
+        if (isFolderTestBuild) return
+        // Folder-test diagnostic build: no automatic migration/cleanup — the script below resets
+        // Settings.Global keys and force-stops Copilot packages shared with an installed original.
         Thread {
             runCatching {
                 ProcessBuilder(

@@ -16,29 +16,36 @@ class ModuleUpdateReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             if (packageEvent) {
-                RootThemeInstaller(context).removePackageInstallerIfEnabled()
+                // Folder-test diagnostic build: keep this variant's own LSPosed module row in sync
+                // exactly like the original does, but skip the automatic root restore/cleanup that
+                // mutates settings shared with an installed original module.
+                if (!isFolderTestBuild) RootThemeInstaller(context).removePackageInstallerIfEnabled()
                 pending.finish()
                 return@Thread
             }
             LsposedScopeSync.sync(context.applicationInfo.sourceDir)
             if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-                RootThemeInstaller(context).restoreGoogleAssistantIfEnabled()
-                RootThemeInstaller(context).restoreWhisperRecognitionIfEnabled()
-                RootThemeInstaller(context).removePackageInstallerIfEnabled()
+                if (!isFolderTestBuild) {
+                    RootThemeInstaller(context).restoreGoogleAssistantIfEnabled()
+                    RootThemeInstaller(context).restoreWhisperRecognitionIfEnabled()
+                    RootThemeInstaller(context).removePackageInstallerIfEnabled()
+                }
                 pending.finish()
                 return@Thread
             }
-            runCatching {
-                ProcessBuilder(
-                    "su",
-                    "-c",
-                    "LOCKSCREEN_BACKUP=\$(settings get global originicons_lockscreen_unseen_backup); case \"\$LOCKSCREEN_BACKUP\" in 0|1) settings put secure lock_screen_show_only_unseen_notifications \"\$LOCKSCREEN_BACKUP\";; esac; settings delete global originicons_lockscreen_unseen_backup; settings delete global originicons_notification_always_lockscreen; ${BlueLmRussianHook.PACKAGES.joinToString("; ") { "am force-stop $it; killall $it 2>/dev/null || true" }}"
-                ).redirectErrorStream(true).start().apply {
-                    inputStream.bufferedReader().readText()
-                    waitFor()
+            if (!isFolderTestBuild) {
+                runCatching {
+                    ProcessBuilder(
+                        "su",
+                        "-c",
+                        "LOCKSCREEN_BACKUP=\$(settings get global originicons_lockscreen_unseen_backup); case \"\$LOCKSCREEN_BACKUP\" in 0|1) settings put secure lock_screen_show_only_unseen_notifications \"\$LOCKSCREEN_BACKUP\";; esac; settings delete global originicons_lockscreen_unseen_backup; settings delete global originicons_notification_always_lockscreen; ${BlueLmRussianHook.PACKAGES.joinToString("; ") { "am force-stop $it; killall $it 2>/dev/null || true" }}"
+                    ).redirectErrorStream(true).start().apply {
+                        inputStream.bufferedReader().readText()
+                        waitFor()
+                    }
                 }
+                RootThemeInstaller(context).restoreWhisperRecognitionIfEnabled()
             }
-            RootThemeInstaller(context).restoreWhisperRecognitionIfEnabled()
             pending.finish()
         }.start()
     }

@@ -307,7 +307,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun checkModuleActive(): Boolean {
-        val script = "LSPD_PID=\$(pidof lspd | awk '{print \$1}'); [ -n \"\$LSPD_PID\" ] || exit 1; DB=/proc/\$LSPD_PID/root/data/adb/lspd/config/modules_config.db; [ -f \"\$DB\" ] || exit 1; sqlite3 \"\$DB\" \"SELECT enabled FROM modules_state WHERE module_pkg_name='dev.unvoid.originceiler' LIMIT 1;\""
+        val script = "LSPD_PID=\$(pidof lspd | awk '{print \$1}'); [ -n \"\$LSPD_PID\" ] || exit 1; DB=/proc/\$LSPD_PID/root/data/adb/lspd/config/modules_config.db; [ -f \"\$DB\" ] || exit 1; sqlite3 \"\$DB\" \"SELECT enabled FROM modules_state WHERE module_pkg_name='${BuildConfig.APPLICATION_ID}' LIMIT 1;\""
         return runCatching {
             val process = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().readText().trim()

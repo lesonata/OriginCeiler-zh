@@ -211,7 +211,7 @@ class ExpressiveLockscreenClockView(context: Context) : FrameLayout(context) {
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
 
     companion object {
-        private const val MODULE_PACKAGE = "dev.unvoid.originceiler"
+        private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
         private const val FONT_ASSET = "fonts/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf"
         private const val LARGE_VARIATION = "'wght' 450, 'wdth' 100, 'ROND' 100, 'GRAD' 0, 'opsz' 144, 'slnt' 0"
         private const val INFORMATION_VARIATION = "'wght' 500, 'wdth' 100, 'ROND' 0, 'GRAD' 0, 'opsz' 18"

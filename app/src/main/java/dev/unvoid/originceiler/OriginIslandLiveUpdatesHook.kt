@@ -413,7 +413,7 @@ class OriginIslandLiveUpdatesHook {
         val application = currentApplication() ?: error("Application is unavailable")
         val packageName = "com.android.systemui"
         val packageInfo = application.packageManager.getApplicationInfo(packageName, 0)
-        val icon = Icon.createWithResource("dev.unvoid.originceiler", if (locked) R.drawable.island_lock else R.drawable.island_unlock)
+        val icon = Icon.createWithResource(BuildConfig.APPLICATION_ID, if (locked) R.drawable.island_lock else R.drawable.island_unlock)
         val style = Notification.ProgressStyle()
             .addProgressSegment(Notification.ProgressStyle.Segment(1))
             .setProgress(if (locked) 0 else 1)
@@ -453,7 +453,7 @@ class OriginIslandLiveUpdatesHook {
         val maximum = FlashlightIslandControlView.maximumStrength(application).coerceAtLeast(1)
         val progress = Settings.Global.getInt(application.contentResolver, FlashlightIslandControlView.SETTING_STRENGTH, maximum)
             .coerceIn(1, maximum)
-        val icon = Icon.createWithResource("dev.unvoid.originceiler", R.drawable.ic_flashlight_island_on)
+        val icon = Icon.createWithResource(BuildConfig.APPLICATION_ID, R.drawable.ic_flashlight_island_on)
         val style = Notification.ProgressStyle()
             .addProgressSegment(Notification.ProgressStyle.Segment(maximum))
             .setProgress(progress)
@@ -589,7 +589,7 @@ class OriginIslandLiveUpdatesHook {
         val application = currentApplication() ?: error("Application is unavailable")
         val packageName = "com.android.systemui"
         val packageInfo = application.packageManager.getApplicationInfo(packageName, 0)
-        val icon = Icon.createWithResource("dev.unvoid.originceiler", iconRes)
+        val icon = Icon.createWithResource(BuildConfig.APPLICATION_ID, iconRes)
         val style = Notification.ProgressStyle()
             .addProgressSegment(Notification.ProgressStyle.Segment(1))
             .setProgress(1)

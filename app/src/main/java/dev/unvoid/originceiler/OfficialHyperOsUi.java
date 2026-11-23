@@ -80,7 +80,7 @@ final class OfficialHyperOsUi extends ContextWrapper {
             } catch (ClassNotFoundException | NoSuchMethodException nativeMiuiClass) {
             }
 
-            String moduleApk = host.getPackageManager().getApplicationInfo("dev.unvoid.originceiler", 0).sourceDir;
+            String moduleApk = host.getPackageManager().getApplicationInfo(BuildConfig.APPLICATION_ID, 0).sourceDir;
             ClassLoader bridge = new DexClassLoader(moduleApk, host.getCodeCacheDir().getPath(), null, Context.class.getClassLoader()) {
                 @Override
                 protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {

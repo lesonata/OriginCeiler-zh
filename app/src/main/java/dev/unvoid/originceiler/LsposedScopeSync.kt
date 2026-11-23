@@ -1,7 +1,11 @@
 package dev.unvoid.originceiler
 
 object LsposedScopeSync {
-    private const val modulePackage = "dev.unvoid.originceiler"
+    // Self-package lookup: this writes modules_config.db (UPDATE modules.apk_path + scope rows) and
+    // must target this APK's own package id, otherwise a side-by-side build would re-point the
+    // original module's row at this test APK. BuildConfig lives in the unchanged
+    // dev.unvoid.originceiler namespace, so no import is needed.
+    private val modulePackage = BuildConfig.APPLICATION_ID
 
     private val packages = listOf(
         "system",

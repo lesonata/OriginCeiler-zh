@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object ClockFontManager {
 
-    private const val MODULE_PACKAGE = "dev.unvoid.originceiler"
+    private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
     private val fontFileCache = ConcurrentHashMap<String, File>()
 
     @JvmStatic

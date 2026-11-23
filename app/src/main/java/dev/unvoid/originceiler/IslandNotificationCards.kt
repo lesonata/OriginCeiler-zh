@@ -366,7 +366,7 @@ object IslandNotificationCards {
     }
 
     fun moduleDrawable(context: Context, resId: Int): Drawable? =
-        runCatching { Icon.createWithResource("dev.unvoid.originceiler", resId).loadDrawable(context) }.getOrNull()
+        runCatching { Icon.createWithResource(BuildConfig.APPLICATION_ID, resId).loadDrawable(context) }.getOrNull()
 }
 
 private fun Context.dp(value: Float): Int = (value * resources.displayMetrics.density).roundToInt()

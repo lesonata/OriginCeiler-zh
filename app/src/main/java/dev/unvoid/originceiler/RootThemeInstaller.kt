@@ -744,8 +744,10 @@ echo applied
 """.trimIndent()
 
     private companion object {
-        const val MODULE_PACKAGE = "dev.unvoid.originceiler"
-        const val WHISPER_RECOGNITION_COMPONENT =
+        val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
+        // "pm grant" targets this APK's own package id; the component keeps the package part
+        // dynamic and the class part in the compiled dev.unvoid.originceiler namespace.
+        val WHISPER_RECOGNITION_COMPONENT =
             "$MODULE_PACKAGE/dev.unvoid.originceiler.WhisperRecognitionService"
 
         // Workspace icons are stored as bitmaps in launcher.db; with this flag the launcher
