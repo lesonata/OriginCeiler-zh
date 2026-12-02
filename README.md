@@ -99,7 +99,7 @@ OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的�
 
 ### 安装步骤
 
-1. 在 [Releases](https://github.com/a18291769394-wq/OriginCeiler-zh/releases) 下载最新的 `OriginCeiler-1.3.4-zh.apk`。
+1. 在 [Releases](https://github.com/lesonata/OriginCeiler-zh/releases) 下载最新的 `OriginCeiler-1.3.4-zh.apk`。
 2. 在设备上安装 APK。若系统提示“签名冲突”或“应用未安装”，**停止操作**，不要卸载旧版或清除数据，先核对签名（见[版本信息](#版本信息)）。
 3. 打开 **LSPosed** → 模块 → 启用 **OriginCeiler 中文版**。
 4. 进入模块的作用域设置：
@@ -518,7 +518,7 @@ OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的�
 ### 构建步骤
 
 ```bash
-git clone https://github.com/a18291769394-wq/OriginCeiler-zh.git
+git clone https://github.com/lesonata/OriginCeiler-zh.git
 cd iqoo
 
 # 指向本机 Android SDK
