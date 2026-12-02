@@ -1,91 +1,566 @@
-# OriginCeiler (Origin Root Toolbox)
+# OriginCeiler 中文版
 
-An advanced LSPosed customization module for rooted Vivo and iQOO devices running OriginOS.
+> 面向已 Root 的 vivo / iQOO 设备的 OriginOS 深度定制模块。本仓库是基于 [unvoiddd/OriginCeiler](https://github.com/unvoiddd/OriginCeiler) **1.3** 源码的社区简体中文修改版，不是原作者官方签名版本。
 
----
+**当前版本 1.3.4-zh** · OriginOS 5 / 6 · arm64-v8a · LSPosed 1.9.3+
 
-## Features
-
-### System UI & Status Bar
-- **Status Bar Scaling**: Custom scale adjustments for the clock, battery, Wi-Fi, cellular, and notification icons.
-- **AOSP Volume Panel**: Clean volume slider interface replacing the stock overlay.
-- **Bootloader Warning Suppression**: Hides the unlocked bootloader warning on device startup.
-- **iOS-Style Notifications**: Refined spacing and layout for notification center cards.
-
-### Control Center & Liquid Glass
-- **Liquid Glass Shaders**: Real-time frosted glass effect with chromatic dispersion and edge highlights for quick settings tiles, sliders, buttons, and media cards.
-- **Real-Time Blur Tuning**: Granular controls for blur intensity, saturation, and glass dispersion.
-
-### BBK Launcher & Theming
-- **Circle to Search**: Long press the navigation bar or swipe gestures to trigger Google Circle to Search.
-- **Material You Dynamic Theming**: Native AOSP monet color extraction for launcher icons.
-- **Custom Icon Scaling**: Independent size sliders for themed icons (65% to 118%) and general launcher icons (70% to 150%).
-- **Third-Party Icon Packs**: Apply standard Nova and ADW icon packs directly to the stock launcher.
-
-### Settings Redesign
-- **Expressive Settings**: Modern Material You styling with rounded cards, adaptive container padding, and expressive switch toggles.
-
-### Origin Player & Media
-- **Universal Player Support**: Removes the stock Vivo whitelist, allowing any third-party media player on desktop widgets, the lock screen, and notification controls.
-
-### Origin Island
-- **Live Updates**: Real-time activity tracking within Origin Island for supported media and navigation apps.
-- **Universal Progress Capsules**: Converts download and task progress bars into dynamic island capsules.
-- **Flashlight Slider**: Granular brightness control in the expanded island view.
-
-### Google & AI Integration
-- **Gemini Regional Access**: Custom DNS resolution to bypass regional restrictions for Google AI and Gemini.
-- **Persistent Assistant**: Retains Google Assistant as default across device reboots.
-- **Power Button Gemini Trigger**: Remaps long press on the power button to launch Gemini or VISTrigger.
-
-### BlueLM Copilot
-- **BlueLM Russification**: Full Russian translation for the Vivo Copilot interface.
-- **On-Device Whisper STT**: Integrated offline OpenAI Whisper speech recognition replacing cloud voice recognition for Jovi and Copilot.
-
-### System Update
-- **OTA Link Capture**: Catches the update package link (with version, size and MD5) when the stock updater finds an update, and offers it in a notification and in the app to download or copy.
-- **Fake Update**: Reports a newer firmware number to the updater and the system, so the updater offers the update after it. Rewrites every system property holding the firmware number with resetprop and keeps it across reboots; the real version can be restored at any time.
-- **Updater Controls**: Disable the stock updater, clear its data, and reboot to recovery, bootloader or soft reboot.
-
-### System Utilities
-- **Package Installer Bypass**: Removes forced system installer restrictions for third-party APK installations.
-- **Private DNS Controls**: Enhanced network configuration options.
+OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的前提下，为 OriginOS 补上液态玻璃、iOS 风格图标与通知、状态栏重排、控制中心编辑、原子岛增强、系统更新工具等能力。所有功能都在应用内分模块开关，可逐项启用、随时恢复默认。
 
 ---
 
-## Requirements
+## 目录
 
-- **Root Access**: APatch, KernelSU, or Magisk
-- **LSPosed**: Version 1.9.3 or newer
-- **Operating System**: OriginOS 5 or OriginOS 6 (Android 15 / Android 16)
-
----
-
-## LSPosed Scope
-
-Enable the module for the following packages in LSPosed:
-
-- `com.bbk.launcher2` (Launcher, icon packs, Circle to Search)
-- `com.android.systemui` (Status bar, volume panel, unlock banner)
-- `com.vivo.systemuiplugin` (Control Center, Liquid Glass, Origin Island)
-- `com.android.settings` (Expressive Settings redesign)
-- `com.vivo.musicwidgetmix` (Origin Player universal media whitelist)
-- `com.vivo.ai.copilot` (BlueLM Copilot, voice recognition)
-- `com.google.android.googlequicksearchbox` (Gemini and assistant persistence)
-- `com.android.packageinstaller` (Third-party APK installation)
-- `com.vivo.upslide` (Navigation bar gestures)
-- `com.bbk.theme` (Theme integration)
-- `com.android.phone`
-- `com.iqoo.powersaving`
-- `com.vivo.gamecube`
-- `com.vivo.pay`
-- `com.bbk.updater` (OTA link capture and fake update)
+- [项目简介](#项目简介)
+- [重要说明](#重要说明)
+- [使用环境](#使用环境)
+- [安装与首次配置](#安装与首次配置)
+- [功能介绍](#功能介绍)
+- [生效方式与常用操作](#生效方式与常用操作)
+- [LSPosed 作用域](#lsposed-作用域)
+- [版本信息](#版本信息)
+- [更新日志](#更新日志)
+- [常见问题](#常见问题)
+- [从源码构建](#从源码构建)
+- [卸载与回滚](#卸载与回滚)
+- [致谢与声明](#致谢与声明)
 
 ---
 
-## Installation
+## 项目简介
 
-1. Install the latest `app-release.apk` on your device.
-2. Open **LSPosed**, activate the **OriginCeiler** module, and select the required scope packages listed above.
-3. Open **OriginCeiler**, configure your preferred tweaks.
-4. Reboot your device to apply all system-level hooks.
+| 项目 | 说明 |
+| --- | --- |
+| 应用名称 | OriginCeiler 中文版 |
+| 当前版本 | **1.3.4-zh**（versionCode 317） |
+| 包名 | `dev.unvoid.originceiler.foldertest` |
+| 模块类型 | LSPosed 模块（Xposed API 93） |
+| 上游基线 | unvoiddd/OriginCeiler v1.3 |
+| 界面语言 | 简体中文、English、Русский |
+| 主要适配 | vivo / iQOO，OriginOS 5 / 6（Android 15 / 16） |
+
+本修改版在上游 1.3 的基础上做了三类改动：
+
+1. **中文化**：内置 610 余条词典映射与动态状态提示，覆盖应用界面与各模块设置项。
+2. **桌面动画修复**：图标为默认 100% 时不改写原生缩放/裁剪状态，缓存图标尺寸设置，避免文件夹收起动画被重复写入干扰。
+3. **稳定性与可用性**：图标设置即时重绘、Root 命令 90 秒超时与进程树清理、PrivateDNS 与 SystemUI 悬浮窗异常隔离、右上角一键应用当前设置。
+
+---
+
+## 重要说明
+
+> **这是修改版，不是上游官方版本。** 请先读完本节再安装。
+
+- **需要 Root 与 LSPosed。** 模块会挂钩系统界面、桌面、设置等进程，存在开机异常、界面崩溃、需要救砖的风险。请确保你了解如何停用 LSPosed 模块并从安全模式恢复。
+- **不要同时启用原作者版本。** 两个模块会重复挂钩同一批进程，导致行为冲突。可以共存安装，但同一时间只能启用一个。
+- **发布说明中的验证范围以对应 Release 为准。** 1.3.4-zh 完成了 Release 构建、V2 签名、zipalign、包名/版本/架构检查与中文回归检查，**未连接真机验证**。
+- **签名可能不兼容旧版本。** 1.3.3-zh 及之后的包使用新证书，无法直接覆盖 1.3.1-zh / 1.3.2-zh。遇到签名冲突请停止安装，不要清除应用数据。
+- **仓库未附许可证文件。** 代码与素材版权归原作者及贡献者所有，转载请注明来源，二次分发前请先确认授权。
+
+---
+
+## 使用环境
+
+### 硬件与系统
+
+| 项目 | 要求 | 说明 |
+| --- | --- | --- |
+| 设备 | vivo / iQOO | 主要针对 OriginOS 5 / 6 适配；其他品牌或 AOSP 类系统大部分功能无效 |
+| 系统版本 | OriginOS 5 / 6（Android 15 / 16） | APK 最低支持 Android 8.1（API 27），targetSdk 36；低版本系统不保证功能可用 |
+| 架构 | **arm64-v8a** | 安装包只包含 64 位原生库，32 位设备无法安装 |
+| 存储空间 | 安装包约 **198 MB** | 另需预留解压、图标缓存与 Whisper 模型空间 |
+| 内存 | 建议 8 GB 及以上 | 液态玻璃与实时模糊对内存和 GPU 有一定要求 |
+
+### Root 与框架
+
+| 项目 | 要求 | 说明 |
+| --- | --- | --- |
+| Root 方案 | Magisk / KernelSU / APatch | 需要能正常弹出并授予 `su` 授权 |
+| LSPosed | **1.9.3 或更高** | 模块声明 `xposedminversion=93`；推荐使用较新的正式版 |
+| 作用域 | 见 [LSPosed 作用域](#lsposed-作用域) | 首次启动会尝试自动写入，失败时需手动勾选 |
+| 安全模式 | 建议保留 LSPosed 安全模式 | 出现连续崩溃时可自动停用模块，避免无法开机 |
+
+### 权限
+
+| 权限 | 用途 |
+| --- | --- |
+| Root（su） | 写入系统设置、应用图标包、控制更新器、重启相关进程 |
+| 通知 | OTA 更新链接捕获提醒、操作结果提示 |
+| 麦克风 | 蓝心助手 / Jovi 的本地 Whisper 语音识别 |
+| 安装未知应用 | 应用内下载并安装更新包、第三方安装器接管 |
+| 查询已安装应用 | 读取图标包、媒体应用与模块列表 |
+
+### 适用人群
+
+适合已经解锁 Bootloader、刷入 Root、熟悉 LSPosed 基本操作，并愿意承担系统定制风险的用户。**不建议在唯一的主力机、工作机或未备份数据的设备上首次尝试。**
+
+---
+
+## 安装与首次配置
+
+### 安装步骤
+
+1. 在 [Releases](https://github.com/a18291769394-wq/iqoo/releases) 下载最新的 `OriginCeiler-1.3.4-zh.apk`。
+2. 在设备上安装 APK。若系统提示“签名冲突”或“应用未安装”，**停止操作**，不要卸载旧版或清除数据，先核对签名（见[版本信息](#版本信息)）。
+3. 打开 **LSPosed** → 模块 → 启用 **OriginCeiler 中文版**。
+4. 进入模块的作用域设置：
+    - 首次启动时，应用会尝试通过 Root 自动写入作用域（需要设备中存在 `sqlite3`）。
+    - 若自动同步失败，请按[作用域表](#lsposed-作用域)手动勾选，至少勾选你打算使用的功能所对应的包。
+5. 打开 **OriginCeiler 中文版**，授予 Root 权限，完成首次引导（配色、语言、GitHub 入口）。
+6. **重启手机**（或在 LSPosed 中重启系统框架），让 Hook 生效。
+7. 回到应用主页，确认状态卡显示 **“模块已激活”**。
+8. 进入各模块逐项配置，完成后点应用右上角的 **圆形对勾** 应用当前设置。
+
+### 覆盖升级
+
+| 场景 | 操作 |
+| --- | --- |
+| 1.3.2-zh → 1.3.3-zh / 1.3.4-zh | 签名不同，**不能直接覆盖**；请先阅读对应 Release 说明 |
+| 1.3.3-zh → 1.3.4-zh | 同签名，可直接覆盖安装，保留应用数据 |
+| 更早的 folder-fix-test1 / 1.3.1-zh | 使用旧证书 `f4b381…`，与 1.3.3+ 不兼容，不能覆盖 |
+| 原作者版本 | 包名不同，可共存；启用本模块前请先停用原版 |
+
+升级后如果界面仍是英文：进入 **设置 → 外观 → 语言 → 简体中文**。覆盖升级会保留原有语言选择，新安装在中文系统下默认简体中文。
+
+### 首次配置建议
+
+1. 先在 **系统界面** 打开“扩展状态栏”，确认状态栏 Hook 正常。
+2. 再进入 **液态玻璃**，从“通用”预设 **Clear** 开始，逐区开启表面，避免一次性全开导致卡顿。
+3. 最后配置 **系统桌面** 的图标大小与 iOS 图标菜单，图标类改动可即时预览。
+4. 每改完一批设置，点一次右上角对勾，确认无异常后再继续。
+
+---
+
+## 功能介绍
+
+应用分为三个页面：
+
+| 页面 | 内容 |
+| --- | --- |
+| **主页** | 模块激活状态、设备与系统信息、电池信息（电量、状态、温度、电压） |
+| **模块** | 12 个可配置模块，支持搜索；每个模块对应一个系统应用或服务 |
+| **设置** | 外观（主题、系统取色、界面缩放 80–125%、液态玻璃导航）、语言、关于、调试菜单 |
+
+> 应用右上角有一个 **44 dp 圆形对勾按钮**（所有页面通用），作用是把当前待写入的设置一次性落盘，并重启相关进程（时钟广播、蓝心助手、系统界面插件、SystemUI、桌面）。日常改完设置点它即可，不必每次都重启手机。
+
+### 模块一览
+
+| 模块 | 作用域包 | 主要内容 |
+| --- | --- | --- |
+| 液态玻璃 | `com.android.systemui` | 全局玻璃外观、六个分区的表面开关、预设导入导出 |
+| 系统界面 | `com.android.systemui` | 状态栏、音量面板、按键凸出效果（Pop Out）、图标尺寸与位置 |
+| 系统界面插件 | `com.vivo.systemuiplugin` | 通知、锁屏、Now Bar、控制中心、原生模糊 |
+| 设置 | `com.android.settings` | Material 自适应主题与容器间距 |
+| Android 系统 | `android` | VPN 下的专用 DNS 行为 |
+| 系统桌面 | `com.bbk.launcher2` | 手势、主屏布局、图标、网格、图标包 |
+| Google | `com.google.android.googlequicksearchbox` | Gemini 访问、Google 助手保持 |
+| 蓝心助手 | `com.vivo.ai.copilot` | 俄语化、本地 Whisper、电源键触发 |
+| Origin 播放器 | `com.vivo.musicwidgetmix` | 第三方媒体播放器白名单 |
+| 软件包安装程序 | `com.android.packageinstaller` | 第三方 APK 安装器 |
+| 原子岛 | `com.vivo.systemuiplugin` | 岛玻璃、实时更新、进度/通话/验证码 |
+| 系统更新 | `com.bbk.updater` | OTA 抓链、虚假更新、更新器控制与重启 |
+
+---
+
+### 1. 液态玻璃（Liquid Glass）
+
+为系统各表面提供实时背景模糊、折射、色散与边缘高光，风格接近 iOS 26 的 Liquid Glass。分为 **通用、主屏、锁屏、通知、控制中心、系统** 六个分区。
+
+**外观预设**
+
+| 功能 | 说明 |
+| --- | --- |
+| Clear（Kyant 液态玻璃） | 清透薄玻璃，适合大多数壁纸 |
+| Crystal（厚透镜） | 更强的折射与厚度，存在感更强 |
+| 导出到剪贴板 | 把当前外观参数导出为 JSON 文本，便于分享 |
+| 从剪贴板导入 | 读取 JSON 并套用，只接受已知参数 |
+
+**通用玻璃参数**
+
+| 分组 | 参数 |
+| --- | --- |
+| 玻璃 | 模糊 0–30 dp、折射强度 0–120 dp、边缘厚度 0–60 dp、色散、边缘发光 0–100%、自适应透镜（小/中表面单独缩放）、饱和度 0–300%、亮度 ±50%、暗化 0–90% |
+| 光照 | 边缘高光 0–100%、光照角度 0–360°、随倾斜移动（陀螺仪）、倾斜响应 0–300% |
+| 色调 | 亮色着色 0–60%、暗色着色 0–60%、色彩浓度 0–100%、色相 0–360° |
+| 拉伸与触控 | 跟手拉伸 0–100%、触摸光晕 0–100%、光晕大小 20–200%、邻近玻璃光晕 0–100%、影响范围 20–300 dp |
+| 性能 | 背景捕获分辨率 15–60%，越低越省电 |
+
+**各分区可开启的表面**
+
+| 分区 | 开关 |
+| --- | --- |
+| 主屏 | 文件夹与小组件、Dock（宽度 50–150%、高度 50–200%、圆角 0–60 dp）、应用菜单、应用菜单不模糊、最近任务清除按钮 |
+| 锁屏 | 锁屏快捷方式（手电筒/相机，玻璃圆钮，长按 0.4 秒）、PIN 键盘、vivo 时钟；时钟可单独调节 11 项玻璃参数 |
+| 通知 | 通知与媒体卡片、通知滑动按钮、Heads-up 弹出 |
+| 控制中心 | 磁贴/卡片/滑块/音量面板、滑块平直端、通知栏背景模糊 0–200% |
+| 系统 | 系统弹窗（圆角 0–60 dp）、侧边栏、窗口管理、液态开关与滑块 |
+
+每个分区都可以打开 **“独立玻璃”**，单独设置模糊、折射、边缘、色散、高光、饱和度、亮度、暗化、色调与拉伸触控，或一键“复制通用外观”。
+
+> 玻璃效果依赖实时截屏与模糊，低端设备或省电模式下可能降级。原子岛的折叠胶囊玻璃只有在系统实时模糊开启且未处于省电模式时才会显示。
+
+---
+
+### 2. 系统界面（System UI）
+
+| 功能 | 说明 |
+| --- | --- |
+| 扩展状态栏 | 使用扩展式状态指示器 |
+| Google Sans Flex Rounded | 时钟、通知栏日期、电量百分比使用圆体 |
+| 自定义状态栏 | 独立替换 SystemUI 图标，开启后可选择图标包 |
+| Wi-Fi 图标包 | 19 种：默认、时央、堆叠条、实心水滴、圆角弧、路由器、圆角盾、棱角、点阵、极简弧、轨道、实心楔形、紧凑楔形、柔和楔形、宽楔形、叶片、粗弧、缎带、iOS |
+| 电池图标包 | 默认、时央、iOS |
+| 信号图标包 | 默认、时央 |
+| Material 音量面板 | Material You 风格音量滑块 |
+| AOSP 音量条 | 使用 Android 原生音量对话框 |
+| 音量面板模糊/不透明度 | 仅在原生模糊开启时显示 |
+| 按键凸出效果（Pop Out） | 按电源键/音量键时屏幕边缘向内凹陷的 iOS 风格动效；深度 2–30 dp，音量加/减/电源键位置 0–100%，可镜像到左侧，支持在屏幕上直接编辑位置 |
+| 状态栏图标尺寸与位置 | 电池 50–150%、电量文字 50–150%/字重 100–900/水平位移 ±150 px、Wi-Fi 50–150%/±150 px、时钟 50–150%/±150 px、其他系统图标 50–150%，可一键恢复默认 |
+| 隐藏 vivo 服务错误 | 屏蔽 vivo 守护进程的错误通知 |
+
+---
+
+### 3. 系统界面插件（System UI Plugin）
+
+**通知与锁屏**
+
+| 功能 | 说明 |
+| --- | --- |
+| Material 通知 | 通知卡片使用 Material You 布局与样式 |
+| 锁屏保留通知 | 解锁后通知不消失，折叠进 vivo 自带“N 条通知”气泡，点击展开；打开或滑掉后移除 |
+| 自定义锁屏时钟 | 移植自 OpenAlive 的时钟样式，可选样式与颜色 |
+| 时钟液态玻璃 | 时钟数字使用液态玻璃页面的玻璃材质 |
+| Now Bar | 移植自 HyperLight 的锁屏底部胶囊，支持拖拽回弹；用力上滑把通知与播放器折叠进胶囊 |
+| Now Bar 外观 | 玻璃/普通着色、并排/堆叠、文字颜色自动/白/黑、大小 50–200%、距底部 0–160 dp、AOD 下隐藏 |
+| 音乐胶囊 | 自动隐藏锁屏媒体卡（点胶囊展开）、显示歌手、文本最大宽度、封面 50–100%、圆角/圆形、播放按钮 50–150% |
+| 状态胶囊 | 计时器、秒表等实时通知；最大宽度 50–200% |
+| 通知中心居中时钟 | 大号居中时钟，可开启玻璃、大小 80–200% |
+
+**控制中心**
+
+| 功能 | 说明 |
+| --- | --- |
+| Freestyle 控制中心 | iOS 18 风格编辑器：点铅笔后可移动、缩放、删除、添加控件与播放器，支持重置布局 |
+| iOS 26 控制中心样式 | iOS 26 的网格、磁贴尺寸与磁贴风格 |
+| 控制中心图标包 | 默认、iOS |
+| 原生模糊 | 移植自 LiquidVivo 的 vivo 原生模糊控制：总开关、禁用背景缩放、通知与控制中心/锁屏/其他表面的模糊半径、系统弹窗/其他表面的不透明度，可恢复默认 |
+
+---
+
+### 4. 设置（Settings）
+
+| 功能 | 说明 |
+| --- | --- |
+| Material 自适应主题 | 用自适应容器间距替代分隔线 |
+| 容器间距 | 0–24 dp，仅在自适应主题开启时可调 |
+
+---
+
+### 5. Android 系统
+
+| 功能 | 说明 |
+| --- | --- |
+| VPN 下禁用专用 DNS | 连接 VPN 时自动关闭 Private DNS，避免解析冲突 |
+
+---
+
+### 6. 系统桌面（BBK Launcher）
+
+**手势与动效**
+
+| 功能 | 说明 |
+| --- | --- |
+| 圈选即搜（Circle to Search） | 长按导航条触发 Google 圈选搜索 |
+| 摇晃掉落 | 在主屏摇动手机，图标、文件夹、小组件、Dock 按真实重力掉落；再次摇动、双击空白处或按 Home 恢复 |
+| iOS 通知横幅 | 横幅从顶部以弹簧动画落下，离开时滑回 |
+
+**主屏与图标**
+
+| 功能 | 说明 |
+| --- | --- |
+| Pixel 主屏布局 | Google 搜索栏与 Pixel 风格图标网格 |
+| 主屏隐藏导航条 | 主屏显示时手势条平滑淡出，滑动仍可用 |
+| 主题图标 | 使用 Material You 取色生成单色图标，尺寸 65–118% |
+| 图标大小 | 普通桌面图标 70–150% |
+| iOS 图标菜单 | 提供 Default / Dark / Clear / Tinted 四种外观，可调颜色、亮/暗/自动、小/大图标；长按桌面空白 → 底部“图标”（替代交互方块），改动即时生效 |
+| 桌面网格 | 预设 4×6、4×7、5×6、5×7、5×8、6×7、6×8、7×8，也可自定义列/行，支持恢复原网格 |
+| 文件夹动画修复 | 图标为默认 100% 时不再改写原生缩放/裁剪，避免文件夹收起动画卡顿（本修改版重点修复） |
+
+**图标包**
+
+| 功能 | 说明 |
+| --- | --- |
+| 图标来源 | 系统、自定义调色板、AOSP 主题化、Nova / ADW 图标包 |
+| 自动着色缺失图标 | 用图标包平均色补齐未覆盖的应用 |
+| 替换图标背景 | 图标包含 `iconmask.png` 时，把自适应图标前景放上去 |
+| 完整 APK 转 ITZ | 转换整个 APK，包括未安装的应用 |
+| 操作 | 应用、重启桌面启动器、打开系统图标设置；应用失败时可切换“极简/精致”图标风格后再试 |
+
+---
+
+### 7. Google
+
+| 功能 | 说明 |
+| --- | --- |
+| 绕过 Gemini 限制 | 对 Google AI 域名使用自定义 DNS 解析 |
+| 保留 Google 助手 | 重启后恢复 Google 为默认助手 |
+
+---
+
+### 8. 蓝心助手（BlueLM）
+
+| 功能 | 说明 |
+| --- | --- |
+| BlueLM Copilot 俄语化 | Copilot 界面俄语翻译，并为所有调用（含电源键唤醒 Jovi）启用本地 Whisper 语音识别 |
+| 电源键 Gemini 触发 | 长按电源键打开 VISTrigger，而不是 vivo Copilot |
+
+---
+
+### 9. Origin 播放器
+
+| 功能 | 说明 |
+| --- | --- |
+| 允许所有媒体播放器 | 绕过 vivo 媒体白名单，让第三方播放器出现在桌面小组件、锁屏与通知控制中 |
+
+---
+
+### 10. 软件包安装程序
+
+| 功能 | 说明 |
+| --- | --- |
+| 第三方 APK 安装器 | 重启后移除强制系统安装器限制，允许第三方安装器接管 |
+
+---
+
+### 11. 原子岛（Origin Island）
+
+| 功能 | 说明 |
+| --- | --- |
+| 岛玻璃 | 折叠胶囊使用与展开态一致的实时模糊材质，可调模糊半径与不透明度 |
+| 实时更新（Live Updates） | 使用 vivo 原生 OriginIsland 管线显示实时活动 |
+| 所有进度通知 | 把下载、任务等进度通知转换为 vivo SuperX 胶囊 |
+| 手电筒控制 | 展开岛内提供手电筒亮度调节 |
+| 通话 | 在岛内显示当前通话，并使用通话自身的按钮 |
+| 验证码 | 在岛内显示验证码，并提供复制按钮 |
+
+---
+
+### 12. 系统更新（System Update）
+
+| 功能 | 说明 |
+| --- | --- |
+| 固件信息 | 显示当前版本号及相关属性 |
+| 捕获更新链接 | 系统更新器发现新版本时，保存安装包链接（版本、大小、MD5），并在通知与应用内提供下载/复制 |
+| 已捕获列表 | 查看历史抓到的更新包，可直接下载、复制链接或发起虚假更新 |
+| 虚假更新 | 把系统中所有保存固件号的属性改写为目标版本，让更新器认为已安装新版本，从而推送其后的更新；重启后保持，可随时恢复真实版本 |
+| 更新器控制 | 禁用系统更新（不再检查/下载/提醒）、清除更新器数据 |
+| 重启 | 重启到 Recovery、Bootloader 或软重启 |
+
+> **虚假更新不会安装任何东西**，只改变版本号上报。之后请只安装 **完整包**：增量包会校验真实固件版本并失败。恢复方法：系统更新 → 虚假更新 → **恢复真实版本**。
+
+---
+
+### 应用本体（应用级设置）
+
+| 功能 | 说明 |
+| --- | --- |
+| 主页状态卡 | 显示模块是否已挂钩；未激活时点按可跳转模块页排查 |
+| 系统信息 | 厂商型号、Android 版本、API 级别、构建号 |
+| 电池信息 | 电量、充电状态、温度、电压 |
+| 模块搜索 | 在模块页按应用名筛选 |
+| 语言 | 简体中文 / English / Русский，新安装跟随系统 |
+| 外观 | 系统取色（Monet）、界面缩放 80–125%、液态玻璃底部导航 |
+| 首次引导 | 配色、语言、GitHub 入口、推荐尝试的功能 |
+| 一键应用 | 右上角 44 dp 圆形对勾，落盘待写入设置并重启相关进程 |
+
+---
+
+## 生效方式与常用操作
+
+### 不同设置的生效方式
+
+| 设置类型 | 生效方式 |
+| --- | --- |
+| 图标大小、iOS 图标外观、主题图标 | 拖动时即时预览，松手保存；异常时点“重启桌面启动器” |
+| 玻璃参数、Now Bar | 多数实时读取，重新打开对应界面即可看到 |
+| 状态栏、音量、锁屏、控制中心、原子岛 | 点右上角对勾，或重启 SystemUI / 系统界面插件 |
+| 系统更新虚假版本 | 立即写入，重启后保持 |
+| 蓝心助手、Google 助手 | 点对勾重启对应进程，或重启手机 |
+| 新增/变更作用域 | 重启手机或重启系统框架 |
+
+### 常用操作
+
+| 想做什么 | 操作路径 |
+| --- | --- |
+| 一次性应用所有改动 | 任意页面右上角圆形对勾 |
+| 分享玻璃外观 | 液态玻璃 → 通用 → 导出到剪贴板 |
+| 套用别人的外观 | 液态玻璃 → 通用 → 从剪贴板导入 |
+| 恢复玻璃默认 | 液态玻璃 → 通用 → Clear 预设，或各分组“恢复默认” |
+| 恢复状态栏默认 | 系统界面 → 状态栏图标尺寸与位置 → 恢复默认 |
+| 恢复桌面网格 | 系统桌面 → 桌面网格 → 恢复原网格 |
+| 恢复真实固件版本 | 系统更新 → 虚假更新 → 恢复真实版本 |
+| 切换语言 | 设置 → 外观 → 语言 → 简体中文 |
+| 临时停用全部功能 | LSPosed → 停用模块 → 重启 |
+
+---
+
+## LSPosed 作用域
+
+首次启动时应用会尝试自动同步作用域，写入下列大部分包。自动同步依赖 Root 授权与设备中的 `sqlite3`，且**不包含 `com.android.packageinstaller`**；失败或需要第三方安装器时请手动勾选。
+
+### 主要作用域
+
+| 包名 | 作用 |
+| --- | --- |
+| `com.android.systemui` | 状态栏、音量、锁屏、通知横幅、液态玻璃、Now Bar、按键凸出效果 |
+| `com.vivo.systemuiplugin` | 通知样式、控制中心、原子岛、锁屏时钟 |
+| `com.bbk.launcher2` | 桌面图标、图标包、网格、手势、摇晃掉落 |
+| `com.android.settings` | 设置界面的 Material 主题与间距 |
+| `com.bbk.updater` | OTA 抓链、虚假更新、更新器控制 |
+| `android` | 专用 DNS / VPN 行为 |
+| `com.vivo.musicwidgetmix` | 第三方媒体播放器白名单 |
+| `com.vivo.ai.copilot` | 蓝心助手、Whisper 语音识别 |
+| `com.google.android.googlequicksearchbox` | Gemini 访问、Google 助手 |
+| `com.android.packageinstaller` | 第三方 APK 安装 |
+| `com.vivo.upslide` | 导航手势、主屏隐藏手势条 |
+| `com.bbk.theme` | 主题与图标资源 |
+| `com.android.phone` | 通话状态（原子岛通话卡片） |
+| `com.iqoo.powersaving` | 省电状态判断 |
+| `com.vivo.gamecube` | 游戏魔盒相关 |
+| `com.vivo.pay` | 支付相关界面 |
+
+### 自动同步附带的扩展作用域
+
+`system`、`com.vivo.ai.base.copilot`、`com.vivo.ai.copilot.shortcut.component`、`com.vivo.ai.gptagent`、`com.vivo.launchercopilot`、`com.vivo.musicmixcard`、`com.vivo.card`、`com.vivo.permissionmanager`、`com.android.permissioncontroller`。
+
+> 只勾选你实际使用的功能对应包，可以减少 Hook 面与崩溃风险。改动作用域后必须重启手机或重启系统框架。
+
+---
+
+## 版本信息
+
+| 项目 | 值 |
+| --- | --- |
+| 版本名称 | 1.3.4-zh |
+| versionCode | 317 |
+| 包名 | `dev.unvoid.originceiler.foldertest` |
+| 架构 | arm64-v8a |
+| 最低系统（APK 声明） | Android 8.1（API 27） |
+| targetSdk | 36 |
+| APK 大小 | 207,576,643 字节（约 198 MB） |
+| APK SHA-256 | `9f7b3717707f75d5ebeb9e3c926783577421e792ec9a02a0c20680e9304c1fa6` |
+| 签名证书 SHA-256 | `4f6193e3a21c1b42777d7382f7f278f26405f4648b06e212644d03c778500b8b` |
+
+### 签名说明
+
+- 1.3.3-zh 与 1.3.4-zh 使用同一张证书（`4f6193e3…`），可以直接覆盖升级。
+- 1.3.1-zh、1.3.2-zh 及 folder-fix-test1 使用旧证书（`f4b38109…`），与当前版本不兼容，**不能覆盖安装**。
+- 本版本不提供签名绕过。遇到签名冲突时请不要卸载或清除数据，先停止安装并反馈。
+
+---
+
+## 更新日志
+
+| 版本 | 日期 | 主要变化 |
+| --- | --- | --- |
+| **1.3.4-zh** | 2026-11-24 | 右上角“应用当前设置”大胶囊改为 44 dp 圆形对勾；版本号 317；延续 1.3.3 的图标即时重绘、设置写入优化、Root 超时保护与 LSPosed 稳定性修复 |
+| 1.3.3-zh | 2026-11-24 | 修复 iOS 图标面板显示已切换但桌面未变化；图标设置即时应用、合并重绘、复用缓存、滑块拖动预览；普通设置不再强停应用，新增“应用当前设置”；Root 命令 90 秒超时与进程树清理；隔离 PrivateDNS 与 SystemUI 悬浮窗异常 |
+| 1.3.2-zh | 2026-11-23 | 删除设置页“Telegram 发布频道”“支持开发”入口及首次引导中的支持按钮；增加回归检查；功能不变 |
+| 1.3.1-zh | 2026-11-23 | 首个中文版：610 条词典映射、简体中文界面；保留文件夹收起动画修复、液态玻璃、摇晃掉落、自动作用域同步；修正主题图标预览乱码，补齐两张图标素材 |
+| folder-fix-test1 | 2026-11-23 | 基于上游 1.3 的文件夹动画修复测试版：默认 100% 图标尺寸不再改写原生缩放/裁剪，缓存尺寸设置，修正动画值读取；独立包名，可与原版并存 |
+
+---
+
+## 常见问题
+
+**Q1：主页显示“模块未激活”。**
+检查 LSPosed 中模块是否启用、作用域是否勾选、是否重启过系统框架；部分设备需要重启手机而不是只重启框架。
+
+**Q2：改了图标大小或 iOS 图标，桌面没反应。**
+先点右上角对勾；仍无效时点“重启桌面启动器”。若图标仍未生效，可把系统图标风格切到“极简”或“精致”再试。
+
+**Q3：安装时提示签名冲突。**
+说明设备上已安装的版本使用不同证书。不要卸载或清除数据，先核对[签名说明](#签名说明)，或等待与当前签名一致的包。
+
+**Q4：升级后界面变成英文。**
+覆盖升级会保留原语言设置。进入 **设置 → 外观 → 语言 → 简体中文**；新安装在中文系统下默认中文。
+
+**Q5：开机卡在动画或反复崩溃。**
+进入 LSPosed 安全模式停用模块，或在 Recovery 中禁用 LSPosed；重启后逐项排查最近开启的功能，优先关闭液态玻璃与原子岛。
+
+**Q6：虚假更新后收不到正常更新。**
+虚假更新只改版本号上报，增量包会校验失败。请先“恢复真实版本”，再安装完整包。
+
+**Q7：原子岛/岛玻璃不显示。**
+确认作用域包含 `com.vivo.systemuiplugin`；岛玻璃需要系统实时模糊开启且未处于省电模式；部分机型/系统版本不支持实时更新。
+
+**Q8：开启液态玻璃后耗电、发热。**
+降低“背景捕获分辨率”，关闭“光照随倾斜移动”，减少同时开启的玻璃表面，或只在常用分区开启“独立玻璃”。
+
+**Q9：Gemini 仍然无法使用。**
+“绕过 Gemini 限制”只改写 Google AI 域名的 DNS 解析，仍需要可用的网络环境与 Google 服务框架。
+
+---
+
+## 从源码构建
+
+### 环境要求
+
+| 项目 | 版本 |
+| --- | --- |
+| JDK | 17 |
+| Android SDK | Platform 37（`compileSdk "android-37.0"`） |
+| Build Tools | 37.0.0 |
+| Gradle | 8.13 及以上（仓库未附 wrapper） |
+| Android Gradle Plugin | 8.13.2 |
+| Kotlin | 2.4.10 |
+| ABI | arm64-v8a |
+
+### 构建步骤
+
+```bash
+git clone https://github.com/a18291769394-wq/iqoo.git
+cd iqoo
+
+# 指向本机 Android SDK
+echo "sdk.dir=/path/to/Android/Sdk" > local.properties
+
+# 编译 Release
+gradle :app:assembleRelease
+```
+
+产物位于 `app/build/outputs/apk/release/app-release.apk`。
+
+### 说明
+
+- `app/build.gradle` 的 Release 构建默认使用 `signingConfigs.debug` 签名，正式分发前请替换为自己的签名配置。
+- `applicationId` 为 `dev.unvoid.originceiler.foldertest`，与上游原版不同，便于并存安装。
+- 原生 Whisper 代码位于 `app/src/main/cpp/whispercpp`，当前 CMake 构建在 Gradle 中处于注释状态；修改 native 代码前请先确认构建链路。
+- 仓库包含 `tools/launcher-hook-regression-check.py`，可用于桌面 Hook 的回归检查。
+
+---
+
+## 卸载与回滚
+
+1. 打开 **系统更新 → 虚假更新**，若启用了虚假版本，先点 **恢复真实版本**。
+2. 在 LSPosed 中停用 **OriginCeiler 中文版**。
+3. 重启手机，确认状态栏、桌面、控制中心恢复正常。
+4. 卸载 APK。
+5. 若个别设置仍有残留，可在卸载前逐项恢复默认；模块写入的系统设置多以 `originicons_` 为前缀，一般停用模块后不再生效。
+
+> 卸载 APK 不会自动还原已经写入的系统属性或图标缓存。虚假更新务必先恢复真实版本，图标建议先切回“系统”来源再卸载。
+
+---
+
+## 致谢与声明
+
+本项目建立在以下开源工作之上：
+
+- [unvoiddd/OriginCeiler](https://github.com/unvoiddd/OriginCeiler)：上游 1.3 源码与整体架构
+- [Kyant0](https://github.com/Kyant0)：backdrop、shapes 与液态玻璃实现
+- HyperLight：Now Bar 锁屏胶囊
+- LiquidVivo：vivo 原生模糊控制
+- OpenAlive：锁屏时钟样式
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp)：本地语音识别
+- 时央：部分状态栏图标包
+
+**免责声明**：本模块会修改系统进程行为，可能造成数据丢失、系统不稳定或无法开机。请在充分备份后自行承担风险使用。本项目与 vivo、iQOO、Google 无隶属关系，所有商标归其各自所有者。
