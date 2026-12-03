@@ -163,9 +163,10 @@ private val suggestions = listOf(
     Suggestion(Icons.Default.Widgets, "Bring Live Updates to Origin Island", "Progress and media right in the island", "island", "Live Updates")
 )
 
-private const val HEART_PAGE = 3
+/** 只有中文界面，语言页已删除：Logo、主题、开源、建议。 */
+private const val HEART_PAGE = 2
 
-private val pageShapes = listOf(ParticleShapes.LOGO, "routine", "translate", "favorite", "auto_awesome")
+private val pageShapes = listOf(ParticleShapes.LOGO, "routine", "favorite", "auto_awesome")
 
 @Composable
 internal fun OnboardingScreen(state: UiState, model: MainViewModel, onFinish: () -> Unit) {
@@ -220,22 +221,16 @@ internal fun OnboardingScreen(state: UiState, model: MainViewModel, onFinish: ()
                             ))
                         }
                         2 -> {
-                            // The subtitle is in the other language, so both readers find the page.
-                            PageTitle("Choose a language", if (AppLanguage.current == AppLanguage.RUSSIAN) "Choose your language" else "Выберите язык")
-                            SettingsGroup(rows = listOf({
-                                ThemeSegmentRow(
-                                    selected = if (AppLanguage.current == AppLanguage.RUSSIAN) 1 else 0,
-                                    names = listOf("English", "Русский"),
-                                    title = "Language",
-                                    onSelect = { AppLanguage.set(context, if (it == 1) AppLanguage.RUSSIAN else AppLanguage.ENGLISH) }
-                                )
-                            }))
-                        }
-                        3 -> {
+                            var showSupport by remember { mutableStateOf(false) }
                             PageTitle("Free and open source", "Star the project on GitHub or support development if you like")
-                            Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(
+                                Modifier.padding(horizontal = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 LinkButton(Icons.Default.Star, "Star on GitHub") { open(context, GITHUB_URL) }
-                                LinkButton(Icons.Default.Favorite, "Support development") { open(context, SUPPORT_URL) }
+                                LinkButton(Icons.Default.Favorite, "Support development") { showSupport = !showSupport }
+                                if (showSupport) SupportPanel()
                             }
                         }
                         else -> {
@@ -444,5 +439,4 @@ private fun open(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-internal const val GITHUB_URL = "https://github.com/unvoiddd/OriginOSRootToolbox"
-internal const val SUPPORT_URL = "https://yoomoney.ru/fundraise/1GT6KC59M2D.260402"
+internal const val GITHUB_URL = "https://github.com/lesonata"

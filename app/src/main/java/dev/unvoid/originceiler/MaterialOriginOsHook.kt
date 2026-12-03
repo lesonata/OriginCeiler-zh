@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.provider.Settings
 import android.view.View
 import android.widget.ImageView
@@ -64,7 +65,7 @@ class MaterialOriginOsHook {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (!statusBarEnabled()) return
                 val view = param.thisObject as? ImageView ?: return
-                val name = runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull() ?: return
+                val name = systemUiEntryName(view.resources, view.id) ?: return
                 if (name in hiddenStatusViews) view.visibility = View.GONE
             }
         })
@@ -72,7 +73,7 @@ class MaterialOriginOsHook {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 if (!statusBarEnabled()) return
                 val view = param.thisObject as? View ?: return
-                val name = runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull() ?: return
+                val name = systemUiEntryName(view.resources, view.id) ?: return
                 if (name in hiddenStatusViews) param.args[0] = View.GONE
             }
         })
@@ -91,9 +92,7 @@ class MaterialOriginOsHook {
     }
 
     private fun materialColor(resources: Resources, id: Int): Int? {
-        val packageName = runCatching { resources.getResourcePackageName(id) }.getOrNull() ?: return null
-        if (packageName != "com.android.systemui") return null
-        val name = runCatching { resources.getResourceEntryName(id) }.getOrNull() ?: return null
+        val name = systemUiEntryName(resources, id) ?: return null
         if (volumeEnabled() && name in setOf("volume_dialog_background_color", "volume_dialog_background_color_above_blur")) {
             val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
             return if (night) 0xff111217.toInt() else 0xfffcf9ff.toInt()
@@ -113,9 +112,7 @@ class MaterialOriginOsHook {
                 if (!statusBarEnabled() && !volumeEnabled()) return
                 val resources = param.thisObject as? Resources ?: return
                 val id = param.args.firstOrNull() as? Int ?: return
-                val packageName = runCatching { resources.getResourcePackageName(id) }.getOrNull() ?: return
-                if (packageName != "com.android.systemui") return
-                val entryName = runCatching { resources.getResourceEntryName(id) }.getOrNull() ?: return
+                val entryName = systemUiEntryName(resources, id) ?: return
                 if (entryName.startsWith("vivo_wifi_activity_")) {
                     param.result = transparentDrawable(resources)
                     return
@@ -127,9 +124,27 @@ class MaterialOriginOsHook {
                 }
                 val sourceName = statusBarDrawable(entryName) ?: return
                 val replacement = moduleDrawable(sourceName) ?: return
-                param.result = replacement
+                param.result = fitToSlot(param.result as? Drawable, replacement)
             }
         })
+    }
+
+    /**
+     * 状态栏图标的槽位是按 vivo 原图的尺寸算的。替换图比原图大时，vivo 的线性布局会把它们
+     * 顶到一起（看起来就是「图标挤在一起」）；按原图尺寸把多出来的部分收进去，图标就还在
+     * 自己那一格里，功能不变。
+     */
+    private fun fitToSlot(original: Drawable?, replacement: Drawable): Drawable {
+        original ?: return replacement
+        val ow = original.intrinsicWidth
+        val oh = original.intrinsicHeight
+        val rw = replacement.intrinsicWidth
+        val rh = replacement.intrinsicHeight
+        if (ow <= 0 || oh <= 0 || rw <= 0 || rh <= 0) return replacement
+        if (rw <= ow && rh <= oh) return replacement
+        val dx = ((rw - ow) / 2f).roundToInt().coerceAtLeast(0)
+        val dy = ((rh - oh) / 2f).roundToInt().coerceAtLeast(0)
+        return InsetDrawable(replacement, dx, dy, dx, dy)
     }
 
     private fun transparentDrawable(resources: Resources): Drawable {
@@ -178,13 +193,15 @@ class MaterialOriginOsHook {
 
     private fun moduleDrawable(sourceName: String): Drawable? {
         val application = currentApplication() ?: return null
-        val moduleContext = runCatching {
+        val context = moduleContext ?: runCatching {
             application.createPackageContext(MODULE_PACKAGE, Context.CONTEXT_IGNORE_SECURITY)
-        }.getOrNull() ?: return null
+        }.getOrNull()?.also { moduleContext = it } ?: return null
         val name = "material_originos_$sourceName"
-        val id = moduleContext.resources.getIdentifier(name, "drawable", MODULE_PACKAGE)
+        val id = drawableIds.getOrPut(name) {
+            context.resources.getIdentifier(name, "drawable", MODULE_PACKAGE)
+        }
         if (id == 0) return null
-        val source = runCatching { moduleContext.resources.getDrawable(id, null).mutate() }.getOrNull() ?: return null
+        val source = runCatching { context.resources.getDrawable(id, null).mutate() }.getOrNull() ?: return null
         if (source is BitmapDrawable) return source
         val width = source.intrinsicWidth.coerceAtLeast(1)
         val height = source.intrinsicHeight.coerceAtLeast(1)
@@ -193,12 +210,12 @@ class MaterialOriginOsHook {
         source.draw(Canvas(bitmap))
         val cropDp = mobileTypeCropDp[sourceName]
         val result = if (cropDp != null) {
-            val cropWidth = (cropDp * moduleContext.resources.displayMetrics.density).roundToInt().coerceIn(1, width)
+            val cropWidth = (cropDp * context.resources.displayMetrics.density).roundToInt().coerceIn(1, width)
             Bitmap.createBitmap(bitmap, 0, 0, cropWidth, height)
         } else {
             bitmap
         }
-        return BitmapDrawable(moduleContext.resources, result)
+        return BitmapDrawable(context.resources, result)
     }
 
     private fun statusBarDrawable(entryName: String): String? {
@@ -265,9 +282,7 @@ class MaterialOriginOsHook {
     }
 
     private fun targetDp(resources: Resources, id: Int): Float? {
-        val packageName = runCatching { resources.getResourcePackageName(id) }.getOrNull() ?: return null
-        if (packageName != "com.android.systemui") return null
-        val entryName = runCatching { resources.getResourceEntryName(id) }.getOrNull() ?: return null
+        val entryName = systemUiEntryName(resources, id) ?: return null
         if (enabled()) {
             when (entryName) {
                 "notification_side_paddings" -> return 32f
@@ -313,32 +328,91 @@ class MaterialOriginOsHook {
         }
     }
 
-    private fun enabled(): Boolean {
-        val application = currentApplication() ?: return false
-        return Settings.Global.getInt(application.contentResolver, SETTING_ENABLED, 0) == 1
+    /** 三个开关合成一个位掩码，一秒读一次；见 [cachedFlags] 的说明。 */
+    private fun flags(): Int {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (cachedFlagsAt != 0L && now - cachedFlagsAt < 1000L) return cachedFlags
+        val application = application()
+        if (application == null) {
+            // Application 还没就绪：别让热路径每次都去反射找它，一秒后再试。
+            cachedFlagsAt = now
+            return cachedFlags
+        }
+        val cr = application.contentResolver
+        var value = 0
+        if (runCatching { Settings.Global.getInt(cr, SETTING_ENABLED, 0) }.getOrDefault(0) == 1) {
+            value = value or FLAG_ENABLED
+        }
+        if (runCatching { Settings.Global.getInt(cr, SETTING_STATUS_BAR, 0) }.getOrDefault(0) == 1) {
+            value = value or FLAG_STATUS_BAR
+        }
+        if (runCatching { Settings.Global.getInt(cr, SETTING_VOLUME, 0) }.getOrDefault(0) == 1) {
+            value = value or FLAG_VOLUME
+        }
+        cachedFlags = value
+        cachedFlagsAt = now
+        return value
     }
 
-    private fun statusBarEnabled(): Boolean {
-        val application = currentApplication() ?: return false
-        return Settings.Global.getInt(application.contentResolver, SETTING_STATUS_BAR, 0) == 1
+    private fun enabled(): Boolean = flags() and FLAG_ENABLED != 0
+
+    private fun statusBarEnabled(): Boolean = flags() and FLAG_STATUS_BAR != 0
+
+    private fun volumeEnabled(): Boolean = flags() and FLAG_VOLUME != 0
+
+    private fun application(): Application? {
+        app?.let { return it }
+        val resolved = runCatching {
+            Class.forName("android.app.ActivityThread")
+                .getDeclaredMethod("currentApplication")
+                .invoke(null) as? Application
+        }.getOrNull()
+        if (resolved != null) app = resolved
+        return resolved
     }
 
-    private fun volumeEnabled(): Boolean {
-        val application = currentApplication() ?: return false
-        return Settings.Global.getInt(application.contentResolver, SETTING_VOLUME, 0) == 1
+    /**
+     * 资源 id → entry 名，只认 com.android.systemui，其余缓存成空串。
+     *
+     * 原来每个热路径都各做一遍 `getResourcePackageName` + `getResourceEntryName`，而且对
+     * 非资源 id 会各抛一次 `NotFoundException`；按「Resources 实例 + id」缓存后，同一个 id
+     * 一辈子只查一次。
+     */
+    private fun systemUiEntryName(resources: Resources, id: Int): String? {
+        if (id <= 0) return null
+        val key = (System.identityHashCode(resources).toLong() shl 32) or (id.toLong() and 0xffffffffL)
+        nameCache[key]?.let { return it.ifEmpty { null } }
+        val name = runCatching { resources.getResourceEntryName(id) }.getOrNull()
+        val pkg = runCatching { resources.getResourcePackageName(id) }.getOrNull()
+        val value = if (pkg == "com.android.systemui" && name != null) name else ""
+        nameCache[key] = value
+        return value.ifEmpty { null }
     }
 
-    private fun currentApplication(): Application? = runCatching {
-        Class.forName("android.app.ActivityThread")
-            .getDeclaredMethod("currentApplication")
-            .invoke(null) as? Application
-    }.getOrNull()
+    private fun currentApplication(): Application? = application()
 
     companion object {
         const val SETTING_ENABLED = "originroottoolbox_material_originos_notifications"
         const val SETTING_STATUS_BAR = "originroottoolbox_material_originos_statusbar"
         const val SETTING_VOLUME = "originroottoolbox_material_originos_volume"
+        private const val FLAG_ENABLED = 1
+        private const val FLAG_STATUS_BAR = 2
+        private const val FLAG_VOLUME = 4
         private val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
+
+        /*
+         * 下面这几个缓存是给热路径用的：`Resources.getDimension*`、`getDrawable`、`View.setVisibility`
+         * 在 SystemUI 里一帧要走上百次，原来每次都要做一次 Class.forName、一次跨进程读设置、
+         * 两次资源名查找（id 不是资源时还会各抛一次 NotFoundException）。开关改完本来就要重启
+         * SystemUI，缓存一秒完全看不出来，但省掉的是每次布局、每次状态栏刷新上的固定开销。
+         */
+        @Volatile private var cachedFlags = 0
+        @Volatile private var cachedFlagsAt = 0L
+        @Volatile private var app: Application? = null
+        @Volatile private var moduleContext: Context? = null
+        private val nameCache = java.util.concurrent.ConcurrentHashMap<Long, String>()
+        private val drawableIds = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
         private val batteryLevel = Regex("_20_(\\d{2})(?:_|$)")
         private val batteryStatic = Regex("_20(?:_static)?_(?:color|white)$")
         private val batteryPrefixes = listOf(

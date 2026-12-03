@@ -13,6 +13,17 @@ import java.util.IdentityHashMap
 class NativeBlurHook {
     private val originalRadii = Collections.synchronizedMap(IdentityHashMap<Any, Float>())
 
+    /**
+     * Blur scaling moved to [LiquidVivoGlassHook], so [settingScale] is always 1 here: these
+     * hooks only multiplied every radius by one. They were not free. `setMaterialParam` /
+     * `setLightAndDarkMaterialParam` / `refreshBlur` fire on every material update — that is,
+     * on every frame of a control-centre or volume animation — and each call ran a reflective
+     * `getMethods()` scan to find `getView()`; `setMaterialCustomized` additionally walked 14
+     * ancestors calling `getResourceEntryName()` on each. Left as a switch instead of deleted
+     * code: flip it to true if the scaling ever moves back here.
+     */
+    private val materialScaleEnabled = false
+
     fun install(classLoader: ClassLoader) {
         HELPER_CLASSES.forEach { name ->
             findClass(name, classLoader)?.let(::hookEffectHelper)
@@ -29,6 +40,7 @@ class NativeBlurHook {
     }
 
     private fun hookEffectHelper(type: Class<*>) {
+        if (!materialScaleEnabled) return
         listOf("setMaterialParam", "setLightAndDarkMaterialParam").forEach { name ->
             XposedBridge.hookAllMethods(type, name, object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
@@ -52,6 +64,7 @@ class NativeBlurHook {
     }
 
     private fun hookMaterialDelegator(type: Class<*>) {
+        if (!materialScaleEnabled) return
         XposedBridge.hookAllMethods(type, "setMaterialCustomized", object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val view = param.args.firstOrNull() as? View ?: return
@@ -136,8 +149,29 @@ class NativeBlurHook {
     @Suppress("UNUSED_PARAMETER")
     private fun settingScale(context: Context, key: String): Float = 1f
 
+    /** Cached: this is read from per-frame material callbacks, not once per user action. */
+    @Volatile
+    private var panelScaleDisabledCached: Boolean? = null
+    private val panelObserverInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private fun panelScaleDisabled(context: Context): Boolean {
-        return Settings.Global.getInt(context.contentResolver, SETTING_DISABLE_PANEL_SCALE, 0) == 1
+        panelScaleDisabledCached?.let { return it }
+        val value = Settings.Global.getInt(context.contentResolver, SETTING_DISABLE_PANEL_SCALE, 0) == 1
+        if (panelObserverInstalled.compareAndSet(false, true)) {
+            runCatching {
+                context.contentResolver.registerContentObserver(
+                    Settings.Global.getUriFor(SETTING_DISABLE_PANEL_SCALE),
+                    false,
+                    object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean) {
+                            panelScaleDisabledCached = null
+                        }
+                    }
+                )
+            }
+        }
+        panelScaleDisabledCached = value
+        return value
     }
 
     private fun isMaterialParams(value: Any?): Boolean {

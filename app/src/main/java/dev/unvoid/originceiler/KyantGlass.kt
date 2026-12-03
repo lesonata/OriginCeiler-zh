@@ -149,6 +149,15 @@ object KyantGlass {
     const val KEY_REFRESH_MS = PREFIX + "refresh_ms"
     const val KEY_HOME_REFRESH_MS = PREFIX + "home_refresh_ms"
 
+    /**
+     * How far the phone has to tilt before the rim highlight is repainted (0.1 deg), and the
+     * shortest gap between two light-only repaints (ms). Both were compile-time constants; they are
+     * settings now so an existing install can keep the old, more responsive values instead of
+     * silently changing how the glass feels after an update.
+     */
+    const val KEY_LIGHT_STEP = PREFIX + "light_step"
+    const val KEY_LIGHT_GAP_MS = PREFIX + "light_gap_ms"
+
     /** Changing this setting dumps every window of the process to logcat (tag OriginGlassDump). */
     const val KEY_DEBUG_DUMP = PREFIX + "debug_dump"
 
@@ -199,7 +208,13 @@ object KyantGlass {
         KEY_ADAPTIVE to 1, KEY_SMALL_SCALE to 60, KEY_MEDIUM_SCALE to 85,
         KEY_TOUCH_GLOW to 45, KEY_TOUCH_GLOW_RADIUS to 70, KEY_NEIGHBOR_GLOW to 30, KEY_NEIGHBOR_RADIUS to 90,
         KEY_ELASTIC to 50, KEY_GYRO to 1, KEY_GYRO_STRENGTH to 100,
-        KEY_DEBUG_DUMP to 0, KEY_SHORTCUT_SIZE to 60, KEY_CAPTURE_SCALE to 33, KEY_REFRESH_MS to 1500, KEY_HOME_REFRESH_MS to 600,
+        // Backdrop refresh is the single most expensive thing this module does: every capture is a
+        // full-display frame copy plus a CPU Gaussian blur, and it wakes the display pipeline.
+        // What is behind the glass changes when the user switches app or wallpaper, not on a
+        // 0.6 s timer — so the launcher refreshes every 1.2 s and the shade every 2 s, and both
+        // only while nothing is moving.
+        KEY_DEBUG_DUMP to 0, KEY_SHORTCUT_SIZE to 60, KEY_CAPTURE_SCALE to 33, KEY_REFRESH_MS to 2000, KEY_HOME_REFRESH_MS to 1200,
+        KEY_LIGHT_STEP to 35, KEY_LIGHT_GAP_MS to 125,
     ) + CLEAR_PRESET
 
     /** Keys that describe the look (presets, export / import); surface switches stay out. */
@@ -593,21 +608,40 @@ half4 main(float2 coord) {
      * CPU Gaussian approximation (three box passes, separable) matching RenderEffect's blur
      * radius. For worker threads: done once per captured frame instead of on the GPU for every
      * glass surface on every frame while they move.
+     *
+     * The two int buffers are kept per thread and only grown: a backdrop capture is a whole
+     * display frame, so allocating (and zero-filling) a few megabytes twice per capture turned a
+     * periodic refresh into steady memory-bandwidth traffic and GC pressure.
      */
     fun blurSoftware(source: Bitmap, radius: Float): Bitmap {
         val w = source.width
         val h = source.height
-        val pixels = IntArray(w * h)
+        val size = w * h
+        val scratch = blurScratch.get()
+        if (scratch.pixels.size < size) {
+            scratch.pixels = IntArray(size)
+            scratch.scratch = IntArray(size)
+        }
+        val pixels = scratch.pixels
+        val scratchPixels = scratch.scratch
         source.getPixels(pixels, 0, w, 0, 0, w, h)
-        val scratch = IntArray(w * h)
         val sigma = radius * 0.57735f + 0.5f
         for (box in gaussBoxes(sigma)) {
             val r = (box - 1) / 2
             if (r < 1) continue
-            boxPass(pixels, scratch, w, h, r, horizontal = true)
-            boxPass(scratch, pixels, w, h, r, horizontal = false)
+            boxPass(pixels, scratchPixels, w, h, r, horizontal = true)
+            boxPass(scratchPixels, pixels, w, h, r, horizontal = false)
         }
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private class BlurScratch {
+        var pixels = IntArray(0)
+        var scratch = IntArray(0)
+    }
+
+    private val blurScratch = object : ThreadLocal<BlurScratch>() {
+        override fun initialValue() = BlurScratch()
     }
 
     private fun gaussBoxes(sigma: Float): IntArray {

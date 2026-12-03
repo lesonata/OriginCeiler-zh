@@ -36,43 +36,48 @@ class RootThemeInstaller(private val context: Context) {
             "settings put system themed_icon_enabled 0; settings put secure themed_icon_enabled 0; " +
             "rm -rf /data/bbkcore/theme/icons; " +
             "settings put system key_system_color_change \$(date +%s); " +
-            "am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null")
+            "am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY $GO_HOME")
     }
 
     fun setLiveIconPackOptions(autoRecolor: Boolean, replaceBackground: Boolean): RootResult = execute(
         "settings put global ${LauncherIconPack.SETTING_AUTO_RECOLOR} ${if (autoRecolor) 1 else 0}; " +
             "settings put global ${LauncherIconPack.SETTING_REPLACE_BACKGROUND} ${if (replaceBackground) 1 else 0}; " +
-            "am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null"
+            "am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY $GO_HOME"
     )
 
     fun restartLauncher(): RootResult {
-        return execute("am force-stop com.bbk.launcher2; am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null")
+        return execute("am force-stop com.bbk.launcher2; $GO_HOME")
     }
 
     fun restartScope(packageName: String): RootResult {
         val command = when (packageName) {
             "android" -> "setprop ctl.restart zygote"
-            "com.android.systemui" -> "killall com.android.systemui 2>/dev/null || true"
-            "com.vivo.systemuiplugin" -> "am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true"
-            "com.bbk.launcher2" -> "am force-stop com.bbk.launcher2; am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null"
-            "com.vivo.ai.copilot" -> blueLmRestartCommand()
+            "com.android.systemui" -> "$RESTART_SYSTEMUI"
+            "com.vivo.systemuiplugin" -> "am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI"
+            "com.bbk.launcher2" -> "am force-stop com.bbk.launcher2; $GO_HOME"
+            "com.vivo.ai.copilot" -> "am force-stop com.vivo.ai.copilot; killall com.vivo.ai.copilot 2>/dev/null || true"
             else -> "am force-stop '$packageName'"
         }
         return execute(command)
     }
 
+    /** 桌面/SystemUI 卡在半截时的应急：重启插件与 SystemUI，再把前台切回桌面。 */
+    fun recoverSystemUi(): RootResult = execute(
+        "am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI; sleep 1; $GO_HOME"
+    )
+
     fun resetIcons(): RootResult {
-        return execute("rm -rf /data/bbkcore/theme/icons; settings delete global ${LauncherIconPack.SETTING_PACK}; settings delete global ${LauncherIconPack.SETTING_AUTO_RECOLOR}; settings delete global ${LauncherIconPack.SETTING_REPLACE_BACKGROUND}; settings delete global originicons_pixel_search_aosp_tint; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null")
+        return execute("rm -rf /data/bbkcore/theme/icons; settings delete global ${LauncherIconPack.SETTING_PACK}; settings delete global ${LauncherIconPack.SETTING_AUTO_RECOLOR}; settings delete global ${LauncherIconPack.SETTING_REPLACE_BACKGROUND}; settings delete global originicons_pixel_search_aosp_tint; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY $GO_HOME")
     }
 
     fun setCircleToSearch(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global originicons_circle_to_search $value; am force-stop com.bbk.launcher2; am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null")
+        return execute("settings put global originicons_circle_to_search $value; am force-stop com.bbk.launcher2; $GO_HOME")
     }
 
     fun setPixelHomeLayout(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global originicons_pixel_home_layout $value; am force-stop com.bbk.launcher2; am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null")
+        return execute("settings put global originicons_pixel_home_layout $value; am force-stop com.bbk.launcher2; $GO_HOME")
     }
 
     /** Applied live by the launcher (it observes the setting): no restart. */
@@ -90,6 +95,16 @@ class RootThemeInstaller(private val context: Context) {
         return execute("settings put global originroottoolbox_launcher_icon_size ${value.coerceIn(70, 150)}")
     }
 
+    /**
+     * 应用自定义网格。
+     *
+     * 这一步必然要 force-stop 桌面再把它拉回来，而 force-stop 会给包打上 stopped 标记：
+     * 隐式 HOME intent 在部分 ROM 上解析不到它，`am start -a MAIN -c HOME` 会静默失败，
+     * 用户就卡在设置页回不到桌面。所以拉起桌面统一走 [GO_HOME_DEF] 的三档兜底，
+     * 并且在拉起失败时把两份 prefs 原样还回去 —— 宁可网格没改成，也不能让桌面起不来。
+     *
+     * 返回的 message 是脚本打的标记：`OK` 成功，`ROLLBACK` 已回滚。
+     */
     fun applyLauncherGrid(cols: Int, rows: Int): RootResult {
         val safeCols = cols.coerceAtLeast(1)
         val safeRows = rows.coerceAtLeast(1)
@@ -103,7 +118,7 @@ class RootThemeInstaller(private val context: Context) {
             val curCols = Settings.Global.getInt(cr, LauncherGridHook.SETTING_GRID_COLUMNS, 4).coerceAtLeast(1)
             val curRows = Settings.Global.getInt(cr, LauncherGridHook.SETTING_GRID_ROWS, 7).coerceAtLeast(1)
             "settings put global ${LauncherGridHook.SETTING_ORIGINAL_COLUMNS} $curCols; " +
-            "settings put global ${LauncherGridHook.SETTING_ORIGINAL_ROWS} $curRows; "
+                "settings put global ${LauncherGridHook.SETTING_ORIGINAL_ROWS} $curRows; "
         } else ""
 
         val layoutXml = """
@@ -128,34 +143,71 @@ class RootThemeInstaller(private val context: Context) {
 """.trimIndent()
 
         val script = """
-            am force-stop com.bbk.launcher2;
+            echo "apply ${safeCols}x${safeRows}" >> $GRID_LOG
+            mkdir -p $LAUNCHER_PREFS $GRID_BACKUP
+            am force-stop com.bbk.launcher2
+            sleep 1
+            if [ -n "${'$'}(pidof com.bbk.launcher2)" ]; then killall -9 com.bbk.launcher2 2>/dev/null || true; sleep 1; fi
             $saveOriginalCmd
-            settings put global ${LauncherGridHook.SETTING_CUSTOM_GRID_ENABLED} 1;
-            settings put global ${LauncherGridHook.SETTING_GRID_COLUMNS} $safeCols;
-            settings put global ${LauncherGridHook.SETTING_GRID_ROWS} $safeRows;
-            am force-stop com.bbk.launcher2;
-            mkdir -p /data/user_de/0/com.bbk.launcher2/shared_prefs;
-            rm -f /data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.layout.xml.bak /data/user_de/0/com.bbk.launcher2/shared_prefs/com.android.launcher3.prefs.xml.bak;
-            LAUNCHER_OWNER=${'$'}(stat -c '%u:%g' /data/user_de/0/com.bbk.launcher2 2>/dev/null || echo "10093:10093");
-            cat << 'EOF' > /data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.layout.xml
+            settings put global ${LauncherGridHook.SETTING_CUSTOM_GRID_ENABLED} 1
+            settings put global ${LauncherGridHook.SETTING_GRID_COLUMNS} $safeCols
+            settings put global ${LauncherGridHook.SETTING_GRID_ROWS} $safeRows
+            cp -f $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $GRID_BACKUP/layout.xml 2>/dev/null || true
+            cp -f $LAUNCHER_PREFS/com.android.launcher3.prefs.xml $GRID_BACKUP/launcher3.xml 2>/dev/null || true
+            rm -f $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml.bak $LAUNCHER_PREFS/com.android.launcher3.prefs.xml.bak
+            LAUNCHER_OWNER=${'$'}(stat -c '%u:%g' /data/user_de/0/com.bbk.launcher2 2>/dev/null || echo "10093:10093")
+            cat << 'EOF' > $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml
 $layoutXml
 EOF
-            cat << 'EOF' > /data/user_de/0/com.bbk.launcher2/shared_prefs/com.android.launcher3.prefs.xml
+            cat << 'EOF' > $LAUNCHER_PREFS/com.android.launcher3.prefs.xml
 $launcher3Xml
 EOF
-            chown ${'$'}LAUNCHER_OWNER /data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.layout.xml /data/user_de/0/com.bbk.launcher2/shared_prefs/com.android.launcher3.prefs.xml 2>/dev/null || true;
-            chmod 660 /data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.layout.xml /data/user_de/0/com.bbk.launcher2/shared_prefs/com.android.launcher3.prefs.xml 2>/dev/null || true;
-            restorecon -RF /data/user_de/0/com.bbk.launcher2/shared_prefs 2>/dev/null || true;
-            am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+            chown ${'$'}LAUNCHER_OWNER $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
+            chmod 660 $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
+            restorecon -RF $LAUNCHER_PREFS 2>/dev/null || true
+            sync
+            $GO_HOME_DEF
+            if go_home; then
+                echo "ok pid=${'$'}(pidof com.bbk.launcher2)" >> $GRID_LOG
+                echo OK
+            elif [ -n "${'$'}(pidof com.bbk.launcher2)" ]; then
+                echo "alive but not drawn yet, keeping the new grid" >> $GRID_LOG
+                echo OK
+            else
+                echo "desktop did not come back, rolling back" >> $GRID_LOG
+                if [ -f $GRID_BACKUP/layout.xml ]; then
+                    cat $GRID_BACKUP/layout.xml > $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml
+                    if [ -f $GRID_BACKUP/launcher3.xml ]; then cat $GRID_BACKUP/launcher3.xml > $LAUNCHER_PREFS/com.android.launcher3.prefs.xml; fi
+                    chown ${'$'}LAUNCHER_OWNER $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
+                    chmod 660 $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
+                    restorecon -RF $LAUNCHER_PREFS 2>/dev/null || true
+                fi
+                PREV_COLS=${'$'}(settings get global ${LauncherGridHook.SETTING_ORIGINAL_COLUMNS})
+                PREV_ROWS=${'$'}(settings get global ${LauncherGridHook.SETTING_ORIGINAL_ROWS})
+                case "${'$'}PREV_COLS" in ''|null|*[!0-9]*) PREV_COLS=$safeCols ;; esac
+                case "${'$'}PREV_ROWS" in ''|null|*[!0-9]*) PREV_ROWS=$safeRows ;; esac
+                settings put global ${LauncherGridHook.SETTING_CUSTOM_GRID_ENABLED} 0
+                settings put global ${LauncherGridHook.SETTING_GRID_COLUMNS} ${'$'}PREV_COLS
+                settings put global ${LauncherGridHook.SETTING_GRID_ROWS} ${'$'}PREV_ROWS
+                sync
+                go_home || true
+                echo ROLLBACK
+            fi
         """.trimIndent()
 
         return execute(script)
     }
 
+    /**
+     * 恢复出厂网格。和 [applyLauncherGrid] 同一条重启链：先备份、失败就还回去，
+     * 标记 `OK` / `ROLLBACK` 的含义也一样（这里的 ROLLBACK 指恢复失败、仍停在自定义网格）。
+     */
     fun resetLauncherGrid(): RootResult {
         val cr = context.contentResolver
         val origCols = Settings.Global.getInt(cr, LauncherGridHook.SETTING_ORIGINAL_COLUMNS, 4).coerceAtLeast(1)
         val origRows = Settings.Global.getInt(cr, LauncherGridHook.SETTING_ORIGINAL_ROWS, 7).coerceAtLeast(1)
+        val prevCols = Settings.Global.getInt(cr, LauncherGridHook.SETTING_GRID_COLUMNS, origCols).coerceAtLeast(1)
+        val prevRows = Settings.Global.getInt(cr, LauncherGridHook.SETTING_GRID_ROWS, origRows).coerceAtLeast(1)
 
         val layoutXml = """
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -179,24 +231,51 @@ EOF
 """.trimIndent()
 
         val script = """
-            am force-stop com.bbk.launcher2;
-            settings put global ${LauncherGridHook.SETTING_CUSTOM_GRID_ENABLED} 0;
-            settings put global ${LauncherGridHook.SETTING_GRID_COLUMNS} $origCols;
-            settings put global ${LauncherGridHook.SETTING_GRID_ROWS} $origRows;
-            am force-stop com.bbk.launcher2;
-            mkdir -p /data/user_de/0/com.bbk.launcher2/shared_prefs;
-            rm -f /data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.layout.xml.bak /data/user_de/0/com.bbk.launcher2/shared_prefs/com.android.launcher3.prefs.xml.bak;
-            LAUNCHER_OWNER=${'$'}(stat -c '%u:%g' /data/user_de/0/com.bbk.launcher2 2>/dev/null || echo "10093:10093");
-            cat << 'EOF' > /data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.layout.xml
+            echo "reset to ${origCols}x${origRows}" >> $GRID_LOG
+            mkdir -p $LAUNCHER_PREFS $GRID_BACKUP
+            am force-stop com.bbk.launcher2
+            sleep 1
+            if [ -n "${'$'}(pidof com.bbk.launcher2)" ]; then killall -9 com.bbk.launcher2 2>/dev/null || true; sleep 1; fi
+            settings put global ${LauncherGridHook.SETTING_CUSTOM_GRID_ENABLED} 0
+            settings put global ${LauncherGridHook.SETTING_GRID_COLUMNS} $origCols
+            settings put global ${LauncherGridHook.SETTING_GRID_ROWS} $origRows
+            cp -f $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $GRID_BACKUP/layout.xml 2>/dev/null || true
+            cp -f $LAUNCHER_PREFS/com.android.launcher3.prefs.xml $GRID_BACKUP/launcher3.xml 2>/dev/null || true
+            rm -f $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml.bak $LAUNCHER_PREFS/com.android.launcher3.prefs.xml.bak
+            LAUNCHER_OWNER=${'$'}(stat -c '%u:%g' /data/user_de/0/com.bbk.launcher2 2>/dev/null || echo "10093:10093")
+            cat << 'EOF' > $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml
 $layoutXml
 EOF
-            cat << 'EOF' > /data/user_de/0/com.bbk.launcher2/shared_prefs/com.android.launcher3.prefs.xml
+            cat << 'EOF' > $LAUNCHER_PREFS/com.android.launcher3.prefs.xml
 $launcher3Xml
 EOF
-            chown ${'$'}LAUNCHER_OWNER /data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.layout.xml /data/user_de/0/com.bbk.launcher2/shared_prefs/com.android.launcher3.prefs.xml 2>/dev/null || true;
-            chmod 660 /data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.layout.xml /data/user_de/0/com.bbk.launcher2/shared_prefs/com.android.launcher3.prefs.xml 2>/dev/null || true;
-            restorecon -RF /data/user_de/0/com.bbk.launcher2/shared_prefs 2>/dev/null || true;
-            am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+            chown ${'$'}LAUNCHER_OWNER $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
+            chmod 660 $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
+            restorecon -RF $LAUNCHER_PREFS 2>/dev/null || true
+            sync
+            $GO_HOME_DEF
+            if go_home; then
+                echo "ok pid=${'$'}(pidof com.bbk.launcher2)" >> $GRID_LOG
+                echo OK
+            elif [ -n "${'$'}(pidof com.bbk.launcher2)" ]; then
+                echo "alive but not drawn yet, keeping the new grid" >> $GRID_LOG
+                echo OK
+            else
+                echo "desktop did not come back, rolling back" >> $GRID_LOG
+                if [ -f $GRID_BACKUP/layout.xml ]; then
+                    cat $GRID_BACKUP/layout.xml > $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml
+                    if [ -f $GRID_BACKUP/launcher3.xml ]; then cat $GRID_BACKUP/launcher3.xml > $LAUNCHER_PREFS/com.android.launcher3.prefs.xml; fi
+                    chown ${'$'}LAUNCHER_OWNER $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
+                    chmod 660 $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
+                    restorecon -RF $LAUNCHER_PREFS 2>/dev/null || true
+                fi
+                settings put global ${LauncherGridHook.SETTING_CUSTOM_GRID_ENABLED} 1
+                settings put global ${LauncherGridHook.SETTING_GRID_COLUMNS} $prevCols
+                settings put global ${LauncherGridHook.SETTING_GRID_ROWS} $prevRows
+                sync
+                go_home || true
+                echo ROLLBACK
+            fi
         """.trimIndent()
 
         return execute(script)
@@ -275,55 +354,24 @@ EOF
         return execute("settings put global originicons_power_button_gemini $value; am force-stop com.vivo.ai.copilot; killall com.vivo.ai.copilot 2>/dev/null || true; am force-stop com.vivo.launchercopilot; killall com.vivo.launchercopilot 2>/dev/null || true")
     }
 
-    fun setBlueLmRussian(enabled: Boolean): RootResult {
-        val value = if (enabled) 1 else 0
-        val recognition = if (enabled) enableWhisperRecognitionCommand() else disableWhisperRecognitionCommand()
-        return execute("settings put global ${BlueLmRussianHook.SETTING_ENABLED} $value; $recognition; ${blueLmRestartCommand()}")
-    }
-
-    fun restoreWhisperRecognitionIfEnabled(): RootResult = execute(
-        "if [ \"\$(settings get global ${BlueLmRussianHook.SETTING_ENABLED})\" = \"1\" ]; then ${enableWhisperRecognitionCommand()}; fi"
-    )
-
-    private fun blueLmRestartCommand(): String = BlueLmRussianHook.PACKAGES.joinToString("; ") {
-        "am force-stop $it; killall $it 2>/dev/null || true"
-    }
-
-    private fun enableWhisperRecognitionCommand(): String =
-        "CURRENT=\$(settings get secure voice_recognition_service); " +
-            "if [ \"\$(settings get global originroottoolbox_voice_recognition_backup_active)\" != \"1\" ] && [ \"\$CURRENT\" != \"$WHISPER_RECOGNITION_COMPONENT\" ]; then " +
-            "[ \"\$CURRENT\" = \"null\" ] && CURRENT=__null__; " +
-            "settings put global originroottoolbox_voice_recognition_backup \"\$CURRENT\"; " +
-            "settings put global originroottoolbox_voice_recognition_backup_active 1; fi; " +
-            "pm grant $MODULE_PACKAGE android.permission.RECORD_AUDIO 2>/dev/null || true; " +
-            "settings put secure voice_recognition_service $WHISPER_RECOGNITION_COMPONENT"
-
-    private fun disableWhisperRecognitionCommand(): String =
-        "if [ \"\$(settings get global originroottoolbox_voice_recognition_backup_active)\" = \"1\" ]; then " +
-            "PREVIOUS=\$(settings get global originroottoolbox_voice_recognition_backup); " +
-            "if [ \"\$PREVIOUS\" = \"__null__\" ] || [ \"\$PREVIOUS\" = \"null\" ]; then settings delete secure voice_recognition_service; " +
-            "else settings put secure voice_recognition_service \"\$PREVIOUS\"; fi; fi; " +
-            "settings delete global originroottoolbox_voice_recognition_backup; " +
-            "settings delete global originroottoolbox_voice_recognition_backup_active"
-
     fun setHideVivoServiceError(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global originicons_hide_vivo_service_error $value; SYSTEMUI_PIDS=\$(pidof com.android.systemui); [ -z \"\$SYSTEMUI_PIDS\" ] || kill -9 \$SYSTEMUI_PIDS")
+        return execute("settings put global originicons_hide_vivo_service_error $value; $RESTART_SYSTEMUI")
     }
 
     fun setAospVolumeBar(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global originicons_aosp_volume_bar $value; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global originicons_aosp_volume_bar $value; $RESTART_SYSTEMUI")
     }
 
     fun setCenteredNotificationClock(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global originroottoolbox_centered_notification_clock $value; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global originroottoolbox_centered_notification_clock $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun setCenteredClockGlass(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global originroottoolbox_centered_clock_glass $value; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global originroottoolbox_centered_clock_glass $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun setNotificationClockSize(value: Int): RootResult {
@@ -337,27 +385,27 @@ EOF
 
     fun setMaterialOriginOsNotifications(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${MaterialOriginOsHook.SETTING_ENABLED} $value; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${MaterialOriginOsHook.SETTING_ENABLED} $value; $RESTART_SYSTEMUI")
     }
 
     fun setMaterialOriginOsStatusBar(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${MaterialOriginOsHook.SETTING_STATUS_BAR} $value; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${MaterialOriginOsHook.SETTING_STATUS_BAR} $value; $RESTART_SYSTEMUI")
     }
 
     fun setMaterialOriginOsGoogleSansFlex(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${MaterialOriginOsStatusFontHook.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${MaterialOriginOsStatusFontHook.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun setMaterialOriginOsVolume(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${MaterialOriginOsHook.SETTING_VOLUME} $value; settings put global originicons_aosp_volume_bar $value; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${MaterialOriginOsHook.SETTING_VOLUME} $value; settings put global originicons_aosp_volume_bar $value; $RESTART_SYSTEMUI")
     }
 
     fun setMaterialOriginOsLockscreen(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${MaterialOriginOsLockscreenHook.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; am force-stop com.vivo.fingerprintui; am force-stop com.vivo.faceui; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${MaterialOriginOsLockscreenHook.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; am force-stop com.vivo.fingerprintui; am force-stop com.vivo.faceui; $RESTART_SYSTEMUI")
     }
 
     fun setCustomLockscreenClock(enabled: Boolean): RootResult {
@@ -420,12 +468,12 @@ EOF
 
     fun setIosLockscreen(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${KeepLockscreenNotifications.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; kill -9 \$(pidof com.android.systemui) 2>/dev/null || true")
+        return execute("settings put global ${KeepLockscreenNotifications.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun setLockscreenQuickToolGlass(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${LockscreenQuickToolGlassHook.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${LockscreenQuickToolGlassHook.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun setSettingsContainerGap(value: Int): RootResult {
@@ -449,7 +497,7 @@ EOF
 
     fun setAospStatusbar(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global originicons_aosp_statusbar $value; settings put global originicons_statusbar_wifi_pack 0; settings put global originicons_statusbar_battery_pack 0; settings put global originicons_statusbar_mobile_pack 0; rm -f /data/bbkcore/theme/com.android.systemui; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global originicons_aosp_statusbar $value; settings put global originicons_statusbar_wifi_pack 0; settings put global originicons_statusbar_battery_pack 0; settings put global originicons_statusbar_mobile_pack 0; rm -f /data/bbkcore/theme/com.android.systemui; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; $RESTART_SYSTEMUI")
     }
 
     fun setStatusbarWifiPack(pack: Int): RootResult {
@@ -476,17 +524,17 @@ EOF
     fun setControlCenterIconPack(pack: Int): RootResult {
         if (pack !in 0..1) return RootResult(false, "Unknown Control Center icon pack")
         if (pack == 0) {
-            return execute("settings put global originicons_control_center_icon_pack 0; rm -f /data/bbkcore/theme/com.vivo.systemuiplugin; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+            return execute("settings put global originicons_control_center_icon_pack 0; rm -f /data/bbkcore/theme/com.vivo.systemuiplugin; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
         }
         return runCatching {
             val theme = controlCenterThemeFile()
-            execute("settings put global originicons_control_center_icon_pack 1; cp '${theme.absolutePath}' /data/bbkcore/theme/.originicons_systemuiplugin_new; chmod 644 /data/bbkcore/theme/.originicons_systemuiplugin_new; chown root:root /data/bbkcore/theme/.originicons_systemuiplugin_new; mv -f /data/bbkcore/theme/.originicons_systemuiplugin_new /data/bbkcore/theme/com.vivo.systemuiplugin; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+            execute("settings put global originicons_control_center_icon_pack 1; cp '${theme.absolutePath}' /data/bbkcore/theme/.originicons_systemuiplugin_new; chmod 644 /data/bbkcore/theme/.originicons_systemuiplugin_new; chown root:root /data/bbkcore/theme/.originicons_systemuiplugin_new; mv -f /data/bbkcore/theme/.originicons_systemuiplugin_new /data/bbkcore/theme/com.vivo.systemuiplugin; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
         }.getOrElse { RootResult(false, it.message ?: "Unable to prepare Control Center icons") }
     }
 
     fun setNativeBlurTuner(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${NativeBlurHook.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${NativeBlurHook.SETTING_ENABLED} $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun setNativeBlurParameter(key: String, value: Int): RootResult {
@@ -512,7 +560,7 @@ EOF
 
     fun setNativeBlurPanelScaleDisabled(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${NativeBlurHook.SETTING_DISABLE_PANEL_SCALE} $value; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${NativeBlurHook.SETTING_DISABLE_PANEL_SCALE} $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun migrateStatusbarPackIndexes(): RootResult {
@@ -522,26 +570,26 @@ EOF
     fun setAllowAllMediaPlayers(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
         val nativePlayer = if (enabled) "settings put secure vivo_keyguard_widget_music 1; settings put secure vivo_keyguard_widget_music_island 1; settings put secure vivo_widget_music_notification_center_switch 1; settings put system music_island_switch 1;" else ""
-        return execute("settings put global originicons_allow_all_media_players $value; $nativePlayer am force-stop com.vivo.musicwidgetmix; am force-stop com.vivo.musicmixcard; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global originicons_allow_all_media_players $value; $nativePlayer am force-stop com.vivo.musicwidgetmix; am force-stop com.vivo.musicmixcard; $RESTART_SYSTEMUI")
     }
 
     fun setNativeAospThemedIcons(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global originicons_themed_launcher_icons $value; settings delete global ${LauncherIconPack.SETTING_PACK}; settings delete global originicons_force_monet_icons; settings put system themed_icon_enabled $value; settings put secure themed_icon_enabled $value; settings put system key_icon_color_follow_system $value; settings put system key_system_color_change \$(date +%s); am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null")
+        return execute("settings put global originicons_themed_launcher_icons $value; settings delete global ${LauncherIconPack.SETTING_PACK}; settings delete global originicons_force_monet_icons; settings put system themed_icon_enabled $value; settings put secure themed_icon_enabled $value; settings put system key_icon_color_follow_system $value; settings put system key_system_color_change \$(date +%s); am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY $GO_HOME")
     }
 
     fun setMonetIconScale(value: Int): RootResult {
-        return execute("settings put global originicons_monet_icon_scale ${value.coerceIn(65, 118)}; am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null")
+        return execute("settings put global originicons_monet_icon_scale ${value.coerceIn(65, 118)}; am force-stop com.bbk.launcher2; $MARK_LAUNCHER_ICONS_DIRTY $GO_HOME")
     }
 
     fun setLiveUpdatesInOriginIsland(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_ENABLED} $value; settings delete global originicons_island_enabled; settings delete global originicons_island_packages; settings delete global originicons_island_all_media; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_ENABLED} $value; settings delete global originicons_island_enabled; settings delete global originicons_island_packages; settings delete global originicons_island_all_media; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun setAllProgressInOriginIsland(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS} $value; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS} $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     fun setCallsInOriginIsland(enabled: Boolean): RootResult =
@@ -550,9 +598,16 @@ EOF
     fun setOtpInOriginIsland(enabled: Boolean): RootResult =
         execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_OTP} ${if (enabled) 1 else 0}")
 
+    fun setMessagesInOriginIsland(enabled: Boolean): RootResult =
+        execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_MESSAGES} ${if (enabled) 1 else 0}")
+
+    /** 只写开关：横幅判断每次弹之前都读一次，不用重启 SystemUI。 */
+    fun setHideMessageBanners(enabled: Boolean): RootResult =
+        execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_HIDE_BANNER} ${if (enabled) 1 else 0}")
+
     fun setFlashlightInOriginIsland(enabled: Boolean): RootResult {
         val value = if (enabled) 1 else 0
-        return execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_FLASHLIGHT} $value; am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+        return execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_FLASHLIGHT} $value; am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI")
     }
 
     private fun scriptFile(name: String, content: String): File {
@@ -578,11 +633,11 @@ EOF
 
     private fun applyStatusbarTheme(wifiPack: Int, batteryPack: Int, mobilePack: Int): RootResult {
         if (wifiPack == 0 && batteryPack == 0 && mobilePack == 0) {
-            return execute("settings put global originicons_aosp_statusbar 1; settings put global originicons_statusbar_wifi_pack 0; settings put global originicons_statusbar_battery_pack 0; settings put global originicons_statusbar_mobile_pack 0; rm -f /data/bbkcore/theme/com.android.systemui; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; killall com.android.systemui 2>/dev/null || true")
+            return execute("settings put global originicons_aosp_statusbar 1; settings put global originicons_statusbar_wifi_pack 0; settings put global originicons_statusbar_battery_pack 0; settings put global originicons_statusbar_mobile_pack 0; rm -f /data/bbkcore/theme/com.android.systemui; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; $RESTART_SYSTEMUI")
         }
         return runCatching {
             val theme = statusbarThemeFile(wifiPack, batteryPack, mobilePack)
-            execute("settings put global originicons_aosp_statusbar 1; settings put global originicons_statusbar_wifi_pack $wifiPack; settings put global originicons_statusbar_battery_pack $batteryPack; settings put global originicons_statusbar_mobile_pack $mobilePack; cp '${theme.absolutePath}' /data/bbkcore/theme/.originicons_systemui_new; chmod 644 /data/bbkcore/theme/.originicons_systemui_new; chown root:root /data/bbkcore/theme/.originicons_systemui_new; mv -f /data/bbkcore/theme/.originicons_systemui_new /data/bbkcore/theme/com.android.systemui; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; killall com.android.systemui 2>/dev/null || true")
+            execute("settings put global originicons_aosp_statusbar 1; settings put global originicons_statusbar_wifi_pack $wifiPack; settings put global originicons_statusbar_battery_pack $batteryPack; settings put global originicons_statusbar_mobile_pack $mobilePack; cp '${theme.absolutePath}' /data/bbkcore/theme/.originicons_systemui_new; chmod 644 /data/bbkcore/theme/.originicons_systemui_new; chown root:root /data/bbkcore/theme/.originicons_systemui_new; mv -f /data/bbkcore/theme/.originicons_systemui_new /data/bbkcore/theme/com.android.systemui; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; $RESTART_SYSTEMUI")
         }.getOrElse { RootResult(false, it.message ?: "Unable to prepare status bar icons") }
     }
 
@@ -717,15 +772,15 @@ settings delete global originicons_live_pack_recolor
 settings delete global originicons_live_pack_background
 settings delete global originicons_force_monet_icons
 am force-stop com.bbk.launcher2
-am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+$GO_HOME
 sleep 2
 settings put global theme_icons_style_explore 2
 am force-stop com.bbk.launcher2
-am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+$GO_HOME
 sleep 2
 settings put global theme_icons_style_explore 1
 am force-stop com.bbk.launcher2
-am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+$GO_HOME
 sleep 2
 mkdir -p "${'$'}ICONS"
 for SOURCE in "${'$'}NEW"/*.png; do
@@ -738,18 +793,71 @@ chmod 777 "${'$'}ICONS"
 chmod 777 "${'$'}ICONS"/*.png
 restorecon -RF "${'$'}ICONS" 2>/dev/null || true
 am force-stop com.bbk.launcher2
-am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+$GO_HOME
 sleep 2
 echo applied
 """.trimIndent()
 
     private companion object {
-        val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
-        // "pm grant" targets this APK's own package id; the component keeps the package part
-        // dynamic and the class part in the compiled dev.unvoid.originceiler namespace.
-        val WHISPER_RECOGNITION_COMPONENT =
-            "$MODULE_PACKAGE/dev.unvoid.originceiler.WhisperRecognitionService"
+        /**
+         * 杀掉 SystemUI 之后确认它还活着。
+         *
+         * 原来只发一条 killall 就结束：SystemUI 是 persistent 进程，正常情况下
+         * ActivityManager 会立刻重启它；但连续被杀、或同时把 systemuiplugin 也
+         * force-stop 掉时，AM 会退避重试，屏幕就停在只剩壁纸、回不到系统界面的状态，
+         * 只有重置设置才恢复。这里补一次显式拉起，失败也只是多花一秒。
+         */
+        const val RESTART_SYSTEMUI =
+            "killall com.android.systemui 2>/dev/null || true; sleep 1; " +
+                "if [ -z \"\$(pidof com.android.systemui)\" ]; then " +
+                "am start-service -n com.android.systemui/.SystemUIService >/dev/null 2>&1 || true; fi"
 
+        const val LAUNCHER_PREFS = "/data/user_de/0/com.bbk.launcher2/shared_prefs"
+        const val GRID_BACKUP = "/data/adb/originceiler/grid_backup"
+        const val GRID_LOG = "/data/adb/originceiler/grid_apply.log"
+
+        /**
+         * 把前台切回桌面，定义 `go_home`（成功返回 0）。
+         *
+         * `am force-stop` 会给包打上 stopped 标记，之后隐式 HOME intent 在部分 ROM 上
+         * 解析不到它，`am start -a MAIN -c HOME` 会静默失败、什么也不发生 —— 桌面明明
+         * 该起来却停在设置页。按可靠性排三档：
+         *
+         * 1. HOME 键：走 ActivityTaskManager 自己的 home 解析，不吃 stopped 过滤；
+         * 2. 问系统要 home 组件（`cmd package resolve-activity`），显式 `am start -n`；
+         * 3. 隐式 HOME intent 兜底。
+         *
+         * 每档之后用 `mResumedActivity` 确认，确认到了就停，最多等 11 秒
+         * （桌面冷启动要重建图标缓存，慢是正常的）。
+         */
+        val GO_HOME_DEF: String = """
+            HOME_PKG=${'$'}(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1 | cut -d/ -f1)
+            [ -z "${'$'}HOME_PKG" ] && HOME_PKG=com.bbk.launcher2
+            wait_home() {
+                _n=0
+                while [ ${'$'}_n -lt ${'$'}1 ]; do
+                    dumpsys activity activities 2>/dev/null | grep -q "mResumedActivity.*${'$'}HOME_PKG" && return 0
+                    _n=${'$'}(( _n + 1 ))
+                    sleep 1
+                done
+                return 1
+            }
+            go_home() {
+                input keyevent 3 >/dev/null 2>&1
+                wait_home 8 && return 0
+                _c=${'$'}(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1)
+                case "${'$'}_c" in
+                    */*) am start -n "${'$'}_c" >/dev/null 2>&1 ;;
+                    *) am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1 ;;
+                esac
+                wait_home 7
+            }
+        """.trimIndent()
+
+        /** 定义 + 立刻调用，用来替换脚本末尾那句裸的 `am start ... HOME`。 */
+        val GO_HOME: String = GO_HOME_DEF + "\ngo_home >/dev/null 2>&1 || true"
+
+        val MODULE_PACKAGE = BuildConfig.APPLICATION_ID
         // Workspace icons are stored as bitmaps in launcher.db; with this flag the launcher
         // re-renders them on its next start. Must run while the launcher is stopped.
         const val MARK_LAUNCHER_ICONS_DIRTY =

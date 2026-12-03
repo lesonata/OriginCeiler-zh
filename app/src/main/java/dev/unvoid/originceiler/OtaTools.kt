@@ -203,7 +203,6 @@ class OtaCaptureReceiver : BroadcastReceiver() {
             time = System.currentTimeMillis(),
             type = intent.getStringExtra(OtaUpdaterHook.EXTRA_TYPE)
         )
-        AppLanguage.init(context)
         val isNew = OtaStore.add(context, capture)
         if (isNew || capture.version != null) {
             OtaStore.load(context).firstOrNull { it.url == url }?.let { OtaActions.notifyFound(context, it) }
@@ -216,7 +215,6 @@ class OtaActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val url = intent.getStringExtra(OtaUpdaterHook.EXTRA_URL) ?: return
         val capture = OtaStore.load(context).firstOrNull { it.url == url } ?: return
-        AppLanguage.init(context)
         when (intent.action) {
             ACTION_DOWNLOAD -> {
                 val started = OtaActions.download(context, capture)

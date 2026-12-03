@@ -71,6 +71,17 @@ object IslandNotificationCards {
         val contentIntent: PendingIntent?
     ) : Card(islandTitle, onDismiss)
 
+    /** 普通消息（聊天、短信、邮件提醒）：岛上一张卡，点开就是那条通知的 PendingIntent。 */
+    class MessageCard(
+        islandTitle: String,
+        onDismiss: () -> Unit,
+        val packageName: String,
+        val appLabel: CharSequence,
+        val sender: CharSequence,
+        val text: CharSequence,
+        val contentIntent: PendingIntent?
+    ) : Card(islandTitle, onDismiss)
+
     private val cards = ConcurrentHashMap<String, Card>()
     /** Titles of cards this process made (it owns their dismissal); the others are mirrors. */
     private val owned = ConcurrentHashMap.newKeySet<String>()
@@ -171,6 +182,14 @@ object IslandNotificationCards {
                 putString("code", card.code)
                 putParcelable("content", card.contentIntent)
             }
+            is MessageCard -> {
+                putString("type", "message")
+                putString("package", card.packageName)
+                putCharSequence("app", card.appLabel)
+                putCharSequence("sender", card.sender)
+                putCharSequence("text", card.text)
+                putParcelable("content", card.contentIntent)
+            }
         }
     }
 
@@ -199,6 +218,13 @@ object IslandNotificationCards {
                 }
             )
             "otp" -> OtpCard(title, dismiss, pkg, b.getCharSequence("app") ?: pkg, b.getString("code") ?: return null, content)
+            "message" -> MessageCard(
+                title, dismiss, pkg,
+                appLabel = b.getCharSequence("app") ?: pkg,
+                sender = b.getCharSequence("sender") ?: "",
+                text = b.getCharSequence("text") ?: "",
+                contentIntent = content
+            )
             else -> null
         }
     }
@@ -275,6 +301,34 @@ object IslandNotificationCards {
             return ActionKind.DECLINE
         }
         return ActionKind.OTHER
+    }
+
+    /**
+     * 普通消息：有会话/私信语义，且不是常驻、不是汇总、不是来电。
+     * 大部分聊天应用会设 CATEGORY_MESSAGE；没设的靠「会话标题 + 正文」兜住。
+     */
+    fun isMessage(notification: Notification): Boolean {
+        val flags = notification.flags
+        if (flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
+        if (flags and Notification.FLAG_ONGOING_EVENT != 0) return false
+        if (notification.category == Notification.CATEGORY_CALL) return false
+        if (isCall(notification)) return false
+        if (notification.category == Notification.CATEGORY_MESSAGE) return true
+        val extras = notification.extras
+        return extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null &&
+            (extras.getCharSequence(Notification.EXTRA_TEXT) != null || extras.getCharSequence(Notification.EXTRA_BIG_TEXT) != null)
+    }
+
+    fun messageSender(notification: Notification): CharSequence? {
+        val extras = notification.extras
+        return extras.getCharSequence(Notification.EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+            ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.takeIf { it.isNotBlank() }
+    }
+
+    fun messageText(notification: Notification): CharSequence? {
+        val extras = notification.extras
+        return (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.takeIf { it.isNotBlank() }
     }
 
     fun callName(notification: Notification): CharSequence? {
@@ -595,6 +649,62 @@ class OtpIslandView(context: Context, private val title: String) : LinearLayout(
         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         copyGlyph.copied = true
         handler.postDelayed({ card.onDismiss() }, 900L)
+    }
+}
+
+/** 展开后的消息卡：应用图标 + 应用名 + 发送者 + 正文，点一下打开原通知。 */
+class MessageIslandView(context: Context, private val title: String) : LinearLayout(context) {
+    private val appIcon = ImageView(context)
+    private val appLabel = TextView(context)
+    private val sender = TextView(context)
+    private val body = TextView(context)
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        val pad = context.dp(16f)
+        setPadding(pad, context.dp(14f), pad, context.dp(14f))
+        appIcon.scaleType = ImageView.ScaleType.FIT_CENTER
+        addView(appIcon, LayoutParams(context.dp(36f), context.dp(36f)))
+
+        val texts = LinearLayout(context).apply { orientation = VERTICAL }
+        appLabel.apply {
+            setTextColor(SECONDARY_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        sender.apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        body.apply {
+            setTextColor(SECONDARY_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        texts.addView(appLabel)
+        texts.addView(sender)
+        texts.addView(body)
+        texts.setOnClickListener {
+            val card = IslandNotificationCards.get(title) as? IslandNotificationCards.MessageCard ?: return@setOnClickListener
+            IslandNotificationCards.send(context, card.contentIntent)
+            card.onDismiss()
+        }
+        addView(texts, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(12f) })
+        bind()
+    }
+
+    private fun bind() {
+        val card = IslandNotificationCards.get(title) as? IslandNotificationCards.MessageCard ?: return
+        appLabel.text = card.appLabel
+        sender.text = card.sender
+        body.text = card.text
+        appIcon.setImageDrawable(runCatching { context.packageManager.getApplicationIcon(card.packageName) }.getOrNull())
     }
 }
 

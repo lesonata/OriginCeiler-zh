@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LauncherGridHook {
     private val installed = AtomicBoolean(false)
+    @Volatile private var app: Application? = null
 
     /**
      * The live grid of BBK Launcher 16 lives in LauncherEnvironmentManagerMain.t/u (countX/countY):
@@ -314,10 +315,15 @@ class LauncherGridHook {
         return Pair(cols, rows)
     }
 
-    private fun currentApplication(): Application? = runCatching {
-        val activityThread = Class.forName("android.app.ActivityThread")
-        activityThread.getDeclaredMethod("currentApplication").invoke(null) as? Application
-    }.getOrNull()
+    private fun currentApplication(): Application? {
+        app?.let { return it }
+        val resolved = runCatching {
+            Class.forName("android.app.ActivityThread")
+                .getDeclaredMethod("currentApplication").invoke(null) as? Application
+        }.getOrNull()
+        if (resolved != null) app = resolved
+        return resolved
+    }
 
     private fun getIntField(obj: Any, fieldName: String): Int? {
         var clazz: Class<*>? = obj.javaClass

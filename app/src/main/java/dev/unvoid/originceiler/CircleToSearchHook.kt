@@ -136,6 +136,23 @@ class CircleToSearchHook : IXposedHookLoadPackage {
     }
 
     override fun handleLoadPackage(loadPackageParam: XC_LoadPackage.LoadPackageParam) {
+        // 安全模式：一条系统属性就能让整个模块停摆，不需要进 LSPosed 也能把手机救回来。
+        // 属性在入口读一次并缓存在进程内，开销是每次进程启动一次反射。
+        if (SafeMode.enabled) {
+            XposedBridge.log("OriginCeiler: safe mode on, skipping ${loadPackageParam.packageName}")
+            return
+        }
+        // 入口整段兜底。任何一个 hook 在「安装阶段」抛异常，异常会一路传回宿主应用的
+        // handleBindApplication —— 表现就是桌面黑屏、SystemUI 起不来，重启后同一帧再崩一次。
+        // 这里只记录不抛，单个功能坏掉最多是不生效。
+        try {
+            handleLoadPackageInner(loadPackageParam)
+        } catch (error: Throwable) {
+            XposedBridge.log("OriginCeiler: hook install failed in ${loadPackageParam.packageName}: $error")
+        }
+    }
+
+    private fun handleLoadPackageInner(loadPackageParam: XC_LoadPackage.LoadPackageParam) {
         // OriginUI dialogs are bundled into every app: style them wherever the module is loaded.
         runCatching { KyantGlassDialogs.install(loadPackageParam.classLoader) }
             .onFailure(XposedBridge::log)
@@ -199,6 +216,8 @@ class CircleToSearchHook : IXposedHookLoadPackage {
             runCatching { NativeBlurHook().install(loadPackageParam.classLoader) }
                 .onFailure(XposedBridge::log)
             runCatching { OriginIslandLiveUpdatesHook().install(loadPackageParam.classLoader) }
+                .onFailure(XposedBridge::log)
+            runCatching { OriginIslandLiveUpdatesHook().hookMessageHeadsUp(loadPackageParam.classLoader) }
                 .onFailure(XposedBridge::log)
             runCatching { hookIosLikeNotificationCenter(loadPackageParam.classLoader) }
                 .onFailure(XposedBridge::log)
@@ -312,10 +331,7 @@ class CircleToSearchHook : IXposedHookLoadPackage {
             runCatching { hookBlueLmToasts(loadPackageParam.classLoader) }
                 .onFailure(XposedBridge::log)
         }
-        if (loadPackageParam.packageName in BlueLmRussianHook.PACKAGES) {
-            runCatching { BlueLmRussianHook(loadPackageParam.packageName).install(loadPackageParam.classLoader) }
-                .onFailure { XposedBridge.log("OriginRootToolbox: BlueLM install failed in ${loadPackageParam.packageName}: $it") }
-        }
+        // BlueLM 俄语化已下线（界面只有中文）：不再挂钩 BlueLM 进程，省掉一个 loadClass 挂钩。
         val processName = runCatching { loadPackageParam.javaClass.getField("processName").get(loadPackageParam) as? String }.getOrNull()
         if (loadPackageParam.packageName == "com.vivo.upslide" || processName == "com.vivo.upslide") {
             runCatching { HomePillHook.installUpslide() }
@@ -574,31 +590,62 @@ class CircleToSearchHook : IXposedHookLoadPackage {
         return if (id == 0) null else root.findViewById(id)
     }
 
+    /**
+     * These five are read from the notification header's `onLayout` (and from the global
+     * `View.setScaleX` hook), i.e. several times per layout pass during a shade drag: each read is
+     * a ContentProvider round-trip. Cached, refreshed by one observer per key.
+     */
+    private val headerSettings = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val headerSettingsObserved = AtomicBoolean(false)
+
+    private fun headerSetting(view: View, key: String, default: Int): Int {
+        headerSettings[key]?.let { return it }
+        val value = runCatching {
+            Settings.Global.getInt(view.context.contentResolver, key, default)
+        }.getOrDefault(default)
+        if (headerSettingsObserved.compareAndSet(false, true)) {
+            runCatching {
+                val resolver = view.context.contentResolver
+                listOf(
+                    "originroottoolbox_ios_notification_center",
+                    "originroottoolbox_centered_notification_clock",
+                    "originroottoolbox_centered_clock_glass",
+                    "originroottoolbox_notification_clock_size",
+                    "originroottoolbox_lockscreen_clock_notification_center"
+                ).forEach { name ->
+                    resolver.registerContentObserver(
+                        Settings.Global.getUriFor(name),
+                        false,
+                        object : ContentObserver(mainHandler) {
+                            override fun onChange(selfChange: Boolean) {
+                                headerSettings.clear()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        headerSettings[key] = value
+        return value
+    }
+
     private fun isCenteredNotificationClockEnabled(view: View): Boolean {
-        val resolver = view.context.contentResolver
-        val legacy = Settings.Global.getInt(resolver, "originroottoolbox_ios_notification_center", 0)
-        return Settings.Global.getInt(resolver, "originroottoolbox_centered_notification_clock", legacy) == 1
+        val legacy = headerSetting(view, "originroottoolbox_ios_notification_center", 0)
+        return headerSetting(view, "originroottoolbox_centered_notification_clock", legacy) == 1
     }
 
     private fun isCenteredClockGlassEnabled(view: View): Boolean {
-        return Settings.Global.getInt(view.context.contentResolver, "originroottoolbox_centered_clock_glass", 1) == 1
+        return headerSetting(view, "originroottoolbox_centered_clock_glass", 1) == 1
     }
 
 
     private fun notificationClockScale(view: View): Float {
-        return Settings.Global.getInt(
-            view.context.contentResolver,
-            "originroottoolbox_notification_clock_size",
-            128
-        ).coerceIn(80, 200) / 100f
+        return headerSetting(view, "originroottoolbox_notification_clock_size", 128).coerceIn(80, 200) / 100f
     }
 
     private fun isLockscreenClockMirrorEnabled(view: View): Boolean {
-        return isCenteredNotificationClockEnabled(view) && Settings.Global.getInt(
-            view.context.contentResolver,
-            "originroottoolbox_lockscreen_clock_notification_center",
-            0
-        ) == 1
+        return isCenteredNotificationClockEnabled(view) &&
+            headerSetting(view, "originroottoolbox_lockscreen_clock_notification_center", 0) == 1
     }
 
     private fun isNotificationPage(header: ViewGroup): Boolean {

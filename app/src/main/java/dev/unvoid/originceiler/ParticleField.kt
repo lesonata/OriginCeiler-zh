@@ -55,8 +55,13 @@ internal fun ParticleField(
     }
     LaunchedEffect(swarm) {
         var last = 0L
+        var lastFrame = 0L
         while (true) {
             withFrameNanos { now ->
+                // 760 particles × 3 circles at 120 Hz is ~270k blended draws a second for a purely
+                // decorative background: cap the simulation at 60 fps, which looks identical.
+                if (now - lastFrame < 16_000_000L) return@withFrameNanos
+                lastFrame = now
                 val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, 1f / 30f)
                 last = now
                 swarm.step(dt, now / 1e9f)

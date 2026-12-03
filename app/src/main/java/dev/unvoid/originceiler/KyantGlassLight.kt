@@ -29,10 +29,19 @@ object KyantGlassLight {
     /**
      * Redraw when the light moved by at least this much (deg). Every redraw repaints all glass on
      * screen, so hand tremor must not reach it (0.8 deg kept the home screen redrawing nonstop).
+     * Read from the settings on every sensor event so the value can be changed without a restart.
      */
-    private const val REDRAW_STEP = 2.5f
-    /** At most this many light-only redraws per second. */
-    private const val MIN_REDRAW_GAP_MS = 50L
+    private val redrawStep: Float
+        get() = KyantGlass.config[KyantGlass.KEY_LIGHT_STEP].coerceIn(5, 200) / 10f
+
+    /**
+     * At most this many light-only redraws per second. 50 ms allowed 20 full glass repaints a
+     * second whenever the phone was merely held: the tilt never settles, so the rim highlight
+     * kept the GPU busy and the battery draining with nothing on screen actually changing.
+     * 8 fps of light is indistinguishable from continuous, at a third of the cost.
+     */
+    private val minRedrawGapMs: Long
+        get() = KyantGlass.config[KyantGlass.KEY_LIGHT_GAP_MS].coerceIn(16, 2000).toLong()
 
     private val main = Handler(Looper.getMainLooper())
     /** Called when the light moved enough to redraw (surfaces that bake it into an effect). */
@@ -65,7 +74,7 @@ object KyantGlassLight {
             val strength = KyantGlass.config[KyantGlass.KEY_GYRO_STRENGTH].coerceIn(0, 300) / 100f
             val target = (gx.coerceIn(-1f, 1f) * ROLL_DEG + (gy - restY).coerceIn(-1f, 1f) * PITCH_DEG) * strength
             offsetDeg += (target - offsetDeg) * (1f - exp(-dt / SMOOTH_TAU))
-            if (abs(offsetDeg - drawnOffset) >= REDRAW_STEP && now - redrawAt >= MIN_REDRAW_GAP_MS) {
+            if (abs(offsetDeg - drawnOffset) >= redrawStep && now - redrawAt >= minRedrawGapMs) {
                 drawnOffset = offsetDeg
                 redrawAt = now
                 lightRedrawAt = now

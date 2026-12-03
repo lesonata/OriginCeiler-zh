@@ -6,7 +6,6 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -34,7 +33,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="OriginCeiler system tweaks for OriginOS" />
+            android:value="OriginCeiler：OriginOS 系统深度定制（简体中文）" />
         <meta-data
             android:name="xposedminversion"
             android:value="93" />
@@ -51,19 +50,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service
-            android:name=".WhisperRecognitionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_RECOGNITION_SERVICE">
-            <intent-filter>
-                <action android:name="android.speech.RecognitionService" />
-            </intent-filter>
-        </service>
-
-        <service
-            android:name=".WhisperBridgeService"
-            android:process=":whisper"
-            android:exported="true" />
         <receiver
             android:name=".ModuleUpdateReceiver"
             android:exported="false">

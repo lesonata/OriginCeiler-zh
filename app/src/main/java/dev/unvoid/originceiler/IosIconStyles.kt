@@ -88,7 +88,7 @@ object IosIconStyles {
     val saturation: Int get() = if (style == CLEAR) clearSat else tintSat
     @Volatile var large = false
         private set
-    @Volatile var enabled = true
+    @Volatile var enabled = false
         private set
 
     private val listeners = mutableListOf<() -> Unit>()

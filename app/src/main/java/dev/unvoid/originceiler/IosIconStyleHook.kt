@@ -1,9 +1,12 @@
 package dev.unvoid.originceiler
 
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -77,6 +80,13 @@ object IosIconStyleHook {
         val drawable = Class.forName(names.iconDrawable, false, classLoader)
         val scope = object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
+                // 第一次进来先把初始化排上，之后再按开关早退。顺序不能反：enabled 的初值是
+                // false，先判它会导致永远不初始化、功能永远不生效。
+                if (!prepared.get()) {
+                    (param.thisObject as? View)?.let { prepare(it.context) }
+                    return
+                }
+                if (!IosIconStyles.enabled) return
                 val view = param.thisObject as? View ?: return
                 owner.set(view)
                 if (icons.put(view, true) == null) prepare(view.context)
@@ -347,8 +357,30 @@ object IosIconStyleHook {
                 .putBoolean("icon_in_db_dirty", true)
                 .commit()
         }
+        // 杀自己之前必须先安排好"谁来把我拉回来"。原版只写了脏标记就 killProcess，桌面进程没了
+        // 之后没有任何人负责重启它——系统不保证重启被用户杀掉的 launcher，部分机型还会拦后台
+        // 启动，结果就是黑屏、进不去桌面，只能强制重启。这里先挂两个闹钟（1 秒、3 秒各一次，
+        // 都指向桌面），再杀进程；闹钟由系统托管，进程死了照样触发，重复触发也只是把界面切回前台。
+        if (!scheduleHomeReturn(app, 1000) || !scheduleHomeReturn(app, 3000)) {
+            // 连闹钟都挂不上就绝不自杀：图标晚一点更新，远好过桌面起不来。
+            XposedBridge.log("OriginIosIcons: cannot schedule launcher return, skip restart")
+            return
+        }
         handler.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 120)
     }
+
+    /** 到点把桌面拉到前台；用 alarm 而不是后台启动，launcher 自己有这个权限。 */
+    private fun scheduleHomeReturn(context: Context, delayMs: Long): Boolean = runCatching {
+        val home = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pending = PendingIntent.getActivity(
+            context, 0, home,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        context.getSystemService(AlarmManager::class.java)
+            ?.setWindow(AlarmManager.RTC, System.currentTimeMillis() + delayMs, 500, pending) != null
+    }.getOrDefault(false)
 
     private val prepared = AtomicBoolean(false)
 
@@ -357,23 +389,35 @@ object IosIconStyleHook {
     private fun prepare(context: Context) {
         if (!prepared.compareAndSet(false, true)) return
         appContext = context.applicationContext
-        IosIconStyles.ensure(context)
-        KyantGlass.ensureConfig(context)
-        var wasEnabled = IosIconStyles.enabled
-        IosIconStyles.onChanged {
-            handler.post {
-                repaint()
-                // Turning the feature off / on restores / re-applies the Tinted home glass.
-                if (wasEnabled != IosIconStyles.enabled) {
-                    wasEnabled = IosIconStyles.enabled
-                    appContext?.let { syncGlassTint(it, immediate = true) }
+        // 不在桌面第一帧做初始化。这里要读几十个设置、注册观察者，冷启动时能占掉几百毫秒；
+        // 更要命的是它跑在 ItemIcon 的绘制调用里，一旦抛异常就跟着绘制一起把桌面进程带崩。
+        // 崩一次系统就重启桌面，重启后第一帧又走到这里——就是"压根进不去桌面"。
+        // 所以推迟到下一帧，整段包在 runCatching 里，失败就退回原生绘制，桌面照常显示。
+        handler.post {
+            runCatching {
+                IosIconStyles.ensure(context)
+                var wasEnabled = IosIconStyles.enabled
+                IosIconStyles.onChanged {
+                    handler.post {
+                        repaint()
+                        // Turning the feature off / on restores / re-applies the Tinted home glass.
+                        if (wasEnabled != IosIconStyles.enabled) {
+                            wasEnabled = IosIconStyles.enabled
+                            appContext?.let { syncGlassTint(it, immediate = true) }
+                        }
+                    }
                 }
+            }.onFailure {
+                prepared.set(false)
+                XposedBridge.log("OriginIosIcons: prepare failed: $it")
             }
         }
     }
 
     /** Paints the styled icon instead of the launcher's; false leaves the launcher's drawing. */
     private fun draw(canvas: Canvas, icon: BitmapDrawable, launcherIcon: Boolean): Boolean {
+        // 关掉时直接返回：下面要解析 ComponentName、查位图缓存，桌面每帧几十个图标都要付这个钱。
+        if (!IosIconStyles.enabled) return false
         // Only the launcher's own icon drawable may take its app from the view (badges are BitmapDrawables too).
         val view = if (!launcherIcon) null else owner.get() ?: (icon.callback as? View)?.takeIf { itemIconClass?.isInstance(it) == true }
         if (view != null) icons[view] = true

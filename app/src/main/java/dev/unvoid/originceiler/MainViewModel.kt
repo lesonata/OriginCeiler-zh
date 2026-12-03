@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 
 data class UiState(
     val moduleActive: Boolean? = null,
+    val safeMode: Boolean = false,
     val packs: List<IconPack> = emptyList(),
     val source: IconSource = IconSource.SYSTEM,
     val selected: IconPack? = null,
@@ -28,36 +29,36 @@ data class UiState(
     val status: String = "Finding icon packs…",
     val success: Boolean? = null,
     val fullConversion: Boolean = false,
-    val autoRecolor: Boolean = true,
+    val autoRecolor: Boolean = false,
     val replaceIconBackground: Boolean = false,
     val paletteHue: Float = 258f,
     val paletteTone: Float = 0.62f,
     val aospTint: Int? = 0xFFA5C8E8.toInt(),
-    val aospFilter: Boolean = true,
+    val aospFilter: Boolean = false,
     val aospInverted: Boolean = false,
     val aospScale: Float = 1f,
     val circleToSearch: Boolean = false,
     val pixelHomeLayout: Boolean = false,
     val hideHomePill: Boolean = false,
     val iosBanners: Boolean = false,
-    val iosIconsMenu: Boolean = true,
+    val iosIconsMenu: Boolean = false,
     val nativeAospThemedIcons: Boolean = false,
     val monetIconScale: Float = 100f,
     val launcherIconSize: Float = 100f,
     val launcherCustomGridEnabled: Boolean = false,
     val launcherGridColumns: Int = 4,
     val launcherGridRows: Int = 7,
+    val launcherGridBusy: Boolean = false,
     val launcherOriginalColumns: Int = 4,
     val launcherOriginalRows: Int = 7,
     val restoreGoogleAssistant: Boolean = false,
     val bypassGeminiRegionalRestrictions: Boolean = false,
     val removePackageInstallerAfterReboot: Boolean = false,
     val powerButtonGemini: Boolean = false,
-    val blueLmRussian: Boolean = false,
     val hideVivoServiceError: Boolean = false,
     val aospVolumeBar: Boolean = false,
     val centeredNotificationClock: Boolean = false,
-    val centeredClockGlass: Boolean = true,
+    val centeredClockGlass: Boolean = false,
     val notificationClockSize: Float = 128f,
     val disablePrivateDnsWithVpn: Boolean = false,
     val settingsAdaptiveTheme: Boolean = false,
@@ -130,6 +131,8 @@ data class UiState(
     val flashlightInOriginIsland: Boolean = false,
     val callsInOriginIsland: Boolean = false,
     val otpInOriginIsland: Boolean = false,
+    val messagesInOriginIsland: Boolean = false,
+    val hideMessageBanners: Boolean = true,
     val appThemeMode: Int = 1,
     val monetColors: Boolean = false,
     val uiScale: Float = 100f,
@@ -183,13 +186,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     private val mutableState = MutableStateFlow(
         UiState(
+            safeMode = SafeMode.enabled,
             fullConversion = preferences.getBoolean("full_conversion", false),
-            autoRecolor = preferences.getBoolean("auto_recolor", true),
+            autoRecolor = preferences.getBoolean("auto_recolor", false),
             replaceIconBackground = preferences.getBoolean("replace_icon_background", false),
             paletteHue = preferences.getFloat("palette_hue", 258f),
             paletteTone = preferences.getFloat("palette_tone", 0.62f),
             aospTint = if (preferences.getBoolean("aosp_filter", true)) preferences.getInt("aosp_tint", 0xFFA5C8E8.toInt()) else null,
-            aospFilter = preferences.getBoolean("aosp_filter", true),
+            aospFilter = preferences.getBoolean("aosp_filter", false),
             aospInverted = preferences.getBoolean("aosp_inverted", false),
             aospScale = preferences.getFloat("aosp_scale", 1f),
             circleToSearch = Settings.Global.getInt(application.contentResolver, "originicons_circle_to_search", 0) == 1,
@@ -209,7 +213,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             bypassGeminiRegionalRestrictions = Settings.Global.getInt(application.contentResolver, "originroottoolbox_bypass_gemini_region", 0) == 1,
             removePackageInstallerAfterReboot = Settings.Global.getInt(application.contentResolver, "originroottoolbox_remove_package_installer_boot", 0) == 1,
             powerButtonGemini = Settings.Global.getInt(application.contentResolver, "originicons_power_button_gemini", 0) == 1,
-            blueLmRussian = Settings.Global.getInt(application.contentResolver, BlueLmRussianHook.SETTING_ENABLED, 0) == 1,
             hideVivoServiceError = Settings.Global.getInt(application.contentResolver, "originicons_hide_vivo_service_error", 0) == 1,
             aospVolumeBar = Settings.Global.getInt(application.contentResolver, "originicons_aosp_volume_bar", 0) == 1,
             centeredNotificationClock = Settings.Global.getInt(
@@ -280,6 +283,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             flashlightInOriginIsland = Settings.Global.getInt(application.contentResolver, OriginIslandLiveUpdatesHook.SETTING_FLASHLIGHT, 0) == 1,
             callsInOriginIsland = Settings.Global.getInt(application.contentResolver, OriginIslandLiveUpdatesHook.SETTING_CALLS, 0) == 1,
             otpInOriginIsland = Settings.Global.getInt(application.contentResolver, OriginIslandLiveUpdatesHook.SETTING_OTP, 0) == 1,
+            messagesInOriginIsland = Settings.Global.getInt(application.contentResolver, OriginIslandLiveUpdatesHook.SETTING_MESSAGES, 0) == 1,
+            hideMessageBanners = Settings.Global.getInt(application.contentResolver, OriginIslandLiveUpdatesHook.SETTING_HIDE_BANNER, 1) == 1,
             appThemeMode = preferences.getInt("app_theme_mode", 1),
             monetColors = preferences.getBoolean("monet_colors", false),
             uiScale = preferences.getFloat("ui_scale", 100f),
@@ -710,43 +715,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyLauncherGrid() {
+        if (mutableState.value.launcherGridBusy) return
         viewModelScope.launch {
             val cols = mutableState.value.launcherGridColumns
             val rows = mutableState.value.launcherGridRows
+            mutableState.value = mutableState.value.copy(launcherGridBusy = true)
             val result = withContext(Dispatchers.IO) {
                 installer.applyLauncherGrid(cols, rows)
             }
-            if (result.success) {
-                val origCols = Settings.Global.getInt(getApplication<Application>().contentResolver, LauncherGridHook.SETTING_ORIGINAL_COLUMNS, 4)
-                val origRows = Settings.Global.getInt(getApplication<Application>().contentResolver, LauncherGridHook.SETTING_ORIGINAL_ROWS, 7)
-                mutableState.value = mutableState.value.copy(
-                    launcherCustomGridEnabled = true,
-                    launcherOriginalColumns = origCols,
-                    launcherOriginalRows = origRows
-                )
-            }
-            if (result.message.isNotBlank()) {
-                Toast.makeText(getApplication(), result.message, Toast.LENGTH_SHORT).show()
+            // 脚本最后一行是标记：OK 成功，ROLLBACK 表示桌面没拉起来、prefs 已还原。
+            val marker = result.message.lineSequence().lastOrNull { it.isNotBlank() }?.trim().orEmpty()
+            val cr = getApplication<Application>().contentResolver
+            val origCols = Settings.Global.getInt(cr, LauncherGridHook.SETTING_ORIGINAL_COLUMNS, 4)
+            val origRows = Settings.Global.getInt(cr, LauncherGridHook.SETTING_ORIGINAL_ROWS, 7)
+            when {
+                result.success && marker == "OK" -> {
+                    mutableState.value = mutableState.value.copy(
+                        launcherCustomGridEnabled = true,
+                        launcherOriginalColumns = origCols,
+                        launcherOriginalRows = origRows,
+                        launcherGridBusy = false
+                    )
+                    Toast.makeText(getApplication(), tr("Grid applied"), Toast.LENGTH_SHORT).show()
+                }
+                marker == "ROLLBACK" -> {
+                    // 桌面没回来，脚本已把两份 prefs 和开关都还原，界面跟着退回去。
+                    mutableState.value = mutableState.value.copy(
+                        launcherCustomGridEnabled = false,
+                        launcherGridColumns = origCols,
+                        launcherGridRows = origRows,
+                        launcherOriginalColumns = origCols,
+                        launcherOriginalRows = origRows,
+                        launcherGridBusy = false
+                    )
+                    Toast.makeText(getApplication(), tr("Desktop did not come back — original grid restored"), Toast.LENGTH_LONG).show()
+                }
+                else -> {
+                    mutableState.value = mutableState.value.copy(launcherGridBusy = false)
+                    Toast.makeText(
+                        getApplication(),
+                        tr(result.message.ifBlank { "Failed" }),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }
 
     fun resetLauncherGrid() {
+        if (mutableState.value.launcherGridBusy) return
         viewModelScope.launch {
             val origCols = mutableState.value.launcherOriginalColumns
             val origRows = mutableState.value.launcherOriginalRows
+            mutableState.value = mutableState.value.copy(launcherGridBusy = true)
             val result = withContext(Dispatchers.IO) {
                 installer.resetLauncherGrid()
             }
-            if (result.success) {
-                mutableState.value = mutableState.value.copy(
-                    launcherCustomGridEnabled = false,
-                    launcherGridColumns = origCols,
-                    launcherGridRows = origRows
-                )
-            }
-            if (result.message.isNotBlank()) {
-                Toast.makeText(getApplication(), result.message, Toast.LENGTH_SHORT).show()
+            val marker = result.message.lineSequence().lastOrNull { it.isNotBlank() }?.trim().orEmpty()
+            when {
+                result.success && marker == "OK" -> {
+                    mutableState.value = mutableState.value.copy(
+                        launcherCustomGridEnabled = false,
+                        launcherGridColumns = origCols,
+                        launcherGridRows = origRows,
+                        launcherGridBusy = false
+                    )
+                    Toast.makeText(getApplication(), tr("Grid reset"), Toast.LENGTH_SHORT).show()
+                }
+                marker == "ROLLBACK" -> {
+                    mutableState.value = mutableState.value.copy(launcherGridBusy = false)
+                    Toast.makeText(getApplication(), tr("Desktop did not come back — grid left as it was"), Toast.LENGTH_LONG).show()
+                }
+                else -> {
+                    mutableState.value = mutableState.value.copy(launcherGridBusy = false)
+                    Toast.makeText(
+                        getApplication(),
+                        tr(result.message.ifBlank { "Failed" }),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }
@@ -923,15 +970,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setBlueLmRussian(enabled: Boolean) {
+    fun recoverSystemUi() {
         viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(applying = true, status = "Applying BlueLM Russian translation…", success = null)
-            val result = withContext(Dispatchers.IO) { installer.setBlueLmRussian(enabled) }
-            if (result.success) mutableState.value = mutableState.value.copy(blueLmRussian = enabled)
+            mutableState.value = mutableState.value.copy(applying = true, status = "Restarting the system UI…", success = null)
+            val result = withContext(Dispatchers.IO) { installer.recoverSystemUi() }
             mutableState.value = mutableState.value.copy(
                 applying = false,
-                status = if (result.success) "BlueLM translation applied" else "Unable to apply BlueLM translation",
+                status = if (result.success) "System UI restarted" else "Unable to restart the system UI",
                 success = result.success
+            )
+        }
+    }
+
+    fun setSafeMode(enabled: Boolean) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { SafeMode.write(enabled) }
+            SafeMode.invalidate()
+            mutableState.value = mutableState.value.copy(
+                safeMode = SafeMode.enabled,
+                status = when {
+                    !ok -> "Unable to change safe mode"
+                    enabled -> "Safe mode enabled, reboot to stop every hook"
+                    else -> "Safe mode off, reboot to apply the module again"
+                },
+                success = ok
             )
         }
     }
@@ -1435,6 +1497,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { installer.setOtpInOriginIsland(enabled) }
             if (result.success) mutableState.value = mutableState.value.copy(otpInOriginIsland = enabled)
+        }
+    }
+
+    fun setMessagesInOriginIsland(enabled: Boolean) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { installer.setMessagesInOriginIsland(enabled) }
+            if (result.success) mutableState.value = mutableState.value.copy(messagesInOriginIsland = enabled)
+        }
+    }
+
+    fun setHideMessageBanners(enabled: Boolean) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { installer.setHideMessageBanners(enabled) }
+            if (result.success) mutableState.value = mutableState.value.copy(hideMessageBanners = enabled)
         }
     }
 

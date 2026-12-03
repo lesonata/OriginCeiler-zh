@@ -18,6 +18,49 @@ import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 class StatusBarIconScaleHook {
+    /**
+     * Every setting at its stock value means the feature is off, and the status bar must then be
+     * left completely alone. These hooks used to run unconditionally: each battery tick, clock
+     * update and icon-state pass paid nine Settings queries, a handful of uncached reflective
+     * field writes and an unconditional `requestLayout()` — a status-bar relayout per battery
+     * percent, per minute (per second with seconds shown) and per icon visibility change, for a
+     * scale of 1.0 that changes nothing. A relayout requested from inside the layout pass is also
+     * the classic way to pin the UI in an endless measure/layout loop.
+     */
+    @Volatile
+    private var customised = false
+    @Volatile
+    private var customisedResolved = false
+
+    /** What is already on screen, so a repeated apply is free: no layout, no invalidate. */
+    private val appliedPercentStyle = Collections.synchronizedMap(WeakHashMap<TextView, Pair<Float, Int>>())
+    private val appliedInnerStyle = Collections.synchronizedMap(WeakHashMap<View, Pair<Float, Int>>())
+    /** The untouched faces: deriving from an already derived one compounds the weight. */
+    private val baseTypefaces = Collections.synchronizedMap(WeakHashMap<TextView, Typeface?>())
+    private val baseInnerTypefaces = Collections.synchronizedMap(WeakHashMap<View, Typeface?>())
+    private val typefaceCache = HashMap<Pair<Typeface, Int>, Typeface>()
+
+    private fun refreshCustomised(context: Context) {
+        val cr = (context.applicationContext ?: context).contentResolver
+        fun int(key: String, def: Int) = runCatching { Settings.Global.getInt(cr, key, def) }.getOrDefault(def)
+        customised = int(SETTING_BATTERY_SCALE, 100) != 100 ||
+            int(SETTING_BATTERY_X, 0) != 0 ||
+            int(SETTING_BATTERY_TEXT_SCALE, 100) != 100 ||
+            int(SETTING_BATTERY_TEXT_WEIGHT, 700) != 700 ||
+            int(SETTING_WIFI_SCALE, 100) != 100 ||
+            int(SETTING_WIFI_X, 0) != 0 ||
+            int(SETTING_CLOCK_SCALE, 100) != 100 ||
+            int(SETTING_CLOCK_X, 0) != 0 ||
+            int(SETTING_SYSTEM_ICONS_SCALE, 100) != 100
+        customisedResolved = true
+    }
+
+    /** Resolved once, then kept current by the content observer: no Settings query per call. */
+    private fun active(context: Context): Boolean {
+        if (!customisedResolved) refreshCustomised(context)
+        return customised
+    }
+
     fun install(classLoader: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return
 
@@ -30,6 +73,7 @@ class StatusBarIconScaleHook {
                     val container = param.thisObject as? ViewGroup ?: return
                     trackedContainers[container] = true
                     ensureObserver(container.context)
+                    if (!active(container.context)) return
                     val wifiScale = getWifiScale(container.context)
                     val wifiX = getWifiX(container.context)
                     val iconsScale = getSystemIconsScale(container.context)
@@ -42,6 +86,7 @@ class StatusBarIconScaleHook {
                     val child = param.args.firstOrNull() as? View ?: return
                     trackedContainers[container] = true
                     ensureObserver(container.context)
+                    if (!active(container.context)) return
                     val isWifi = isWifiView(child)
                     val targetScale = if (isWifi) getWifiScale(container.context) else getSystemIconsScale(container.context)
                     child.pivotX = child.width / 2f
@@ -55,6 +100,7 @@ class StatusBarIconScaleHook {
                     val container = param.thisObject as? ViewGroup ?: return
                     trackedContainers[container] = true
                     ensureObserver(container.context)
+                    if (!active(container.context)) return
                     val wifiScale = getWifiScale(container.context)
                     val wifiX = getWifiX(container.context)
                     val iconsScale = getSystemIconsScale(container.context)
@@ -80,6 +126,7 @@ class StatusBarIconScaleHook {
                     val container = param.thisObject as? ViewGroup ?: return
                     trackedContainers[container] = true
                     ensureObserver(container.context)
+                    if (!active(container.context)) return
                     val wifiScale = getWifiScale(container.context)
                     val iconsScale = getSystemIconsScale(container.context)
                     val count = container.childCount
@@ -106,6 +153,7 @@ class StatusBarIconScaleHook {
                     val parent = child.parent as? ViewGroup
                     if (parent != null) trackedContainers[parent] = true
                     ensureObserver(child.context)
+                    if (!active(child.context)) return
                     val isWifi = isWifiView(child)
                     val targetScale = if (isWifi) getWifiScale(child.context) else getSystemIconsScale(child.context)
                     child.pivotX = child.width / 2f
@@ -125,6 +173,7 @@ class StatusBarIconScaleHook {
                     val view = param.thisObject as? View ?: return
                     trackedInnerBatteryViews[view] = true
                     ensureObserver(view.context)
+                    if (!active(view.context)) return
                     applyInnerBatteryText(view, getBatteryTextScale(view.context), getBatteryTextWeight(view.context))
                 }
             })
@@ -135,18 +184,21 @@ class StatusBarIconScaleHook {
                     if (raw != null && raw > 0f) {
                         baseBatteryInnerSizes[view] = raw
                     }
+                    if (!active(view.context)) return
                     applyInnerBatteryText(view, getBatteryTextScale(view.context), getBatteryTextWeight(view.context))
                 }
             })
             XposedBridge.hookAllMethods(horBatteryClass, "createBatteryLevelTextPaint", object : XC_MethodHook(Int.MAX_VALUE) {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
+                    if (!active(view.context)) return
                     applyInnerBatteryText(view, getBatteryTextScale(view.context), getBatteryTextWeight(view.context))
                 }
             })
             XposedBridge.hookAllMethods(horBatteryClass, "createClearColorTextPaint", object : XC_MethodHook(Int.MAX_VALUE) {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
+                    if (!active(view.context)) return
                     applyInnerBatteryText(view, getBatteryTextScale(view.context), getBatteryTextWeight(view.context))
                 }
             })
@@ -154,6 +206,7 @@ class StatusBarIconScaleHook {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
                     trackedInnerBatteryViews[view] = true
+                    if (!active(view.context)) return
                     applyInnerBatteryText(view, getBatteryTextScale(view.context), getBatteryTextWeight(view.context))
                 }
             })
@@ -167,6 +220,7 @@ class StatusBarIconScaleHook {
                 val view = param.thisObject as? View ?: return
                 trackedBatteryViews[view] = true
                 ensureObserver(view.context)
+                if (!active(view.context)) return
                 applyBatteryScale(view, getBatteryScale(view.context), getBatteryX(view.context))
                 applyBatteryMeterPercent(view, getBatteryTextScale(view.context), getBatteryTextWeight(view.context))
             }
@@ -198,6 +252,7 @@ class StatusBarIconScaleHook {
                     if (!isStatusBarClock(view)) return
                     trackedClocks[view] = view.textSize
                     ensureObserver(view.context)
+                    if (!active(view.context)) return
                     applyClockScale(view, getClockScale(view.context), getClockX(view.context))
                 }
             })
@@ -207,6 +262,7 @@ class StatusBarIconScaleHook {
                     if (!isStatusBarClock(view)) return
                     trackedClocks.getOrPut(view) { view.textSize }
                     ensureObserver(view.context)
+                    if (!active(view.context)) return
                     applyClockScale(view, getClockScale(view.context), getClockX(view.context))
                 }
             })
@@ -216,6 +272,7 @@ class StatusBarIconScaleHook {
                     if (!isStatusBarClock(view)) return
                     trackedClocks.getOrPut(view) { view.textSize }
                     ensureObserver(view.context)
+                    if (!active(view.context)) return
                     applyClockScale(view, getClockScale(view.context), getClockX(view.context))
                 }
             })
@@ -227,6 +284,7 @@ class StatusBarIconScaleHook {
                 if (isSuperXView(view)) {
                     trackedOtherIcons[view] = true
                     ensureObserver(view.context)
+                    if (!active(view.context)) return
                     applyOtherIconScale(view, getSystemIconsScale(view.context))
                 }
             }
@@ -238,6 +296,8 @@ class StatusBarIconScaleHook {
         val resolver = context.applicationContext.contentResolver
         val observer = object : ContentObserver(mainHandler) {
             override fun onChange(selfChange: Boolean) {
+                // Back to stock: re-apply once (undo), then every hook turns itself off again.
+                refreshCustomised(context)
                 applyAllTracked(context)
             }
         }
@@ -307,9 +367,20 @@ class StatusBarIconScaleHook {
         }
     }
 
+    /**
+     * Idempotent on purpose: a value that is already applied must not schedule another layout.
+     * These run on every battery tick and on every icon-state pass, and an unconditional
+     * `requestLayout()` from a hook that can fire inside a layout pass is exactly how a status bar
+     * ends up re-laying itself out forever — the frozen-screen symptom.
+     */
     private fun applyBatteryScale(view: View, scale: Float, translationX: Float) {
-        view.pivotX = view.width.toFloat()
-        view.pivotY = view.height / 2f
+        val pivotX = view.width.toFloat()
+        val pivotY = view.height / 2f
+        if (view.scaleX == scale && view.scaleY == scale && view.translationX == translationX &&
+            view.pivotX == pivotX && view.pivotY == pivotY
+        ) return
+        view.pivotX = pivotX
+        view.pivotY = pivotY
         view.scaleX = scale
         view.scaleY = scale
         view.translationX = translationX
@@ -320,8 +391,7 @@ class StatusBarIconScaleHook {
     private fun applyBatteryMeterPercent(view: View, textScale: Float, weight: Int) {
         val percentView = (readField(view, "mBatteryPercentView") as? TextView)
             ?: runCatching {
-                val method = view.javaClass.getMethod("getBatteryPercentView")
-                method.invoke(view) as? TextView
+                batteryPercentMethod(view.javaClass)?.invoke(view) as? TextView
             }.getOrNull()
         if (percentView != null) {
             trackedBatteryPercentViews[percentView] = trackedBatteryPercentViews[percentView] ?: percentView.textSize
@@ -334,11 +404,27 @@ class StatusBarIconScaleHook {
         }
     }
 
+    /** getMethod() threw a NoSuchMethodException on every call for classes that lack it. */
+    private val batteryPercentMethods = Collections.synchronizedMap(HashMap<Class<*>, java.lang.reflect.Method?>())
+
+    private fun batteryPercentMethod(type: Class<*>): java.lang.reflect.Method? {
+        synchronized(batteryPercentMethods) {
+            if (batteryPercentMethods.containsKey(type)) return batteryPercentMethods[type]
+        }
+        val found = runCatching { type.getMethod("getBatteryPercentView") }.getOrNull()
+        synchronized(batteryPercentMethods) { batteryPercentMethods[type] = found }
+        return found
+    }
+
     private fun applyPercentViewText(view: TextView, textScale: Float, weight: Int) {
         val baseSize = trackedBatteryPercentViews.getOrPut(view) { view.textSize }
+        val targetSize = baseSize * textScale
+        val style = targetSize to weight
+        if (appliedPercentStyle[view] == style) return
+        appliedPercentStyle[view] = style
         view.includeFontPadding = false
-        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseSize * textScale)
-        view.typeface = createWeightedTypeface(view.typeface, weight)
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetSize)
+        view.typeface = createWeightedTypeface(baseTypefaces.getOrPut(view) { view.typeface }, weight)
         view.requestLayout()
         view.postInvalidate()
     }
@@ -349,40 +435,56 @@ class StatusBarIconScaleHook {
             if (current != null && current > 0f) current else 24f
         }
         val targetSize = baseSize * textScale
+        val style = targetSize to weight
+        if (appliedInnerStyle[view] == style) return
+        appliedInnerStyle[view] = style
         setIntField(view, "mTextSize", targetSize.toInt())
         val textPaint = readField(view, "mTextPaint") as? TextPaint
+        val baseFace = baseInnerTypefaces.getOrPut(view) { textPaint?.typeface }
+        val targetTypeface = createWeightedTypeface(baseFace, weight)
         if (textPaint != null) {
             textPaint.textSize = targetSize
-            textPaint.typeface = createWeightedTypeface(textPaint.typeface, weight)
+            textPaint.typeface = targetTypeface
         }
         val clearPaint = readField(view, "mClearColorTextPaint") as? TextPaint
         if (clearPaint != null) {
             clearPaint.textSize = targetSize
-            clearPaint.typeface = createWeightedTypeface(clearPaint.typeface, weight)
+            clearPaint.typeface = targetTypeface
         }
         view.postInvalidate()
     }
 
+    /** Typeface.create() runs a native font match every call: one instance per face + weight. */
     private fun createWeightedTypeface(base: Typeface?, weight: Int): Typeface {
-        return runCatching {
-            Typeface.create(base ?: Typeface.DEFAULT, weight.coerceIn(100, 900), false)
+        val resolvedWeight = weight.coerceIn(100, 900)
+        val key = (base ?: Typeface.DEFAULT) to resolvedWeight
+        synchronized(typefaceCache) { typefaceCache[key] }?.let { return it }
+        val created = runCatching {
+            Typeface.create(base ?: Typeface.DEFAULT, resolvedWeight, false)
         }.getOrElse {
-            if (weight >= 600) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            if (resolvedWeight >= 600) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
+        synchronized(typefaceCache) { typefaceCache[key] = created }
+        return created
     }
 
     private fun applyClockScale(view: TextView, scale: Float, translationX: Float) {
         val baseSize = trackedClocks[view] ?: view.textSize.also { trackedClocks[view] = it }
+        val targetSize = baseSize * scale
+        if (view.textSize == targetSize && view.translationX == translationX) return
         view.includeFontPadding = false
-        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseSize * scale)
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetSize)
         view.translationX = translationX
         view.requestLayout()
         view.invalidate()
     }
 
     private fun applyOtherIconScale(view: View, scale: Float) {
-        view.pivotX = view.width / 2f
-        view.pivotY = view.height / 2f
+        val pivotX = view.width / 2f
+        val pivotY = view.height / 2f
+        if (view.scaleX == scale && view.scaleY == scale && view.pivotX == pivotX && view.pivotY == pivotY) return
+        view.pivotX = pivotX
+        view.pivotY = pivotY
         view.scaleX = scale
         view.scaleY = scale
         view.requestLayout()
@@ -390,13 +492,19 @@ class StatusBarIconScaleHook {
     }
 
     private fun applyContainerChildren(container: ViewGroup, wifiScale: Float, iconsScale: Float, wifiX: Float) {
+        var changed = false
         val count = container.childCount
         for (i in 0 until count) {
             val child = container.getChildAt(i) ?: continue
             val isWifi = isWifiView(child)
             val targetScale = if (isWifi) wifiScale else iconsScale
-            child.pivotX = child.width / 2f
-            child.pivotY = child.height / 2f
+            val pivotX = child.width / 2f
+            val pivotY = child.height / 2f
+            if (child.scaleX == targetScale && child.scaleY == targetScale &&
+                child.pivotX == pivotX && child.pivotY == pivotY
+            ) continue
+            child.pivotX = pivotX
+            child.pivotY = pivotY
             child.scaleX = targetScale
             child.scaleY = targetScale
             val state = getViewState(container, child)
@@ -404,25 +512,35 @@ class StatusBarIconScaleHook {
                 setFloatField(state, "scaleX", targetScale)
                 setFloatField(state, "scaleY", targetScale)
             }
+            changed = true
         }
+        // Nothing moved: the container's own translations are still valid, so leave it alone
+        // instead of asking for another layout from inside every icon-state pass.
+        if (!changed) return
         runCatching {
-            var cls: Class<*>? = container.javaClass
-            var calcMethod: java.lang.reflect.Method? = null
-            var applyMethod: java.lang.reflect.Method? = null
-            while (cls != null && (calcMethod == null || applyMethod == null)) {
-                if (calcMethod == null) {
-                    calcMethod = runCatching { cls.getDeclaredMethod("calculateIconTranslations").apply { isAccessible = true } }.getOrNull()
-                }
-                if (applyMethod == null) {
-                    applyMethod = runCatching { cls.getDeclaredMethod("applyIconStates").apply { isAccessible = true } }.getOrNull()
-                }
-                cls = cls.superclass
-            }
-            calcMethod?.invoke(container)
-            applyMethod?.invoke(container)
+            containerMethod(container.javaClass, "calculateIconTranslations")?.invoke(container)
+            containerMethod(container.javaClass, "applyIconStates")?.invoke(container)
         }
         container.requestLayout()
         container.invalidate()
+    }
+
+    /** Reflective method lookups are cached: getDeclaredMethod() walked the whole hierarchy per call. */
+    private val containerMethods = Collections.synchronizedMap(HashMap<Pair<Class<*>, String>, java.lang.reflect.Method>())
+
+    private fun containerMethod(type: Class<*>, name: String): java.lang.reflect.Method? {
+        val key = type to name
+        containerMethods[key]?.let { return it }
+        var cls: Class<*>? = type
+        while (cls != null) {
+            val found = runCatching { cls.getDeclaredMethod(name).apply { isAccessible = true } }.getOrNull()
+            if (found != null) {
+                containerMethods[key] = found
+                return found
+            }
+            cls = cls.superclass
+        }
+        return null
     }
 
     private fun getViewState(container: ViewGroup, child: View): Any? {
@@ -435,14 +553,48 @@ class StatusBarIconScaleHook {
         val fromHardcoded = child.getTag(TAG_STATUS_BAR_VIEW_STATE)
         if (fromHardcoded != null) return fromHardcoded
         return runCatching {
-            var cls: Class<*>? = container.javaClass
-            var method: java.lang.reflect.Method? = null
-            while (cls != null && method == null) {
-                method = runCatching { cls.getDeclaredMethod("getViewStateFromChild", View::class.java).apply { isAccessible = true } }.getOrNull()
-                cls = cls.superclass
-            }
-            method?.invoke(container, child)
+            viewStateFromChildMethod(container.javaClass)?.invoke(container, child)
         }.getOrNull()
+    }
+
+    private val viewStateMethods = Collections.synchronizedMap(HashMap<Class<*>, java.lang.reflect.Method?>())
+
+    private fun viewStateFromChildMethod(type: Class<*>): java.lang.reflect.Method? {
+        synchronized(viewStateMethods) {
+            if (viewStateMethods.containsKey(type)) return viewStateMethods[type]
+        }
+        var cls: Class<*>? = type
+        while (cls != null) {
+            val found = runCatching {
+                cls.getDeclaredMethod("getViewStateFromChild", View::class.java).apply { isAccessible = true }
+            }.getOrNull()
+            if (found != null) {
+                synchronized(viewStateMethods) { viewStateMethods[type] = found }
+                return found
+            }
+            cls = cls.superclass
+        }
+        synchronized(viewStateMethods) { viewStateMethods[type] = null }
+        return null
+    }
+
+    /**
+     * getSlot() only exists on vivo's own icon views, so probing with getMethod() threw a
+     * NoSuchMethodException — full stack trace included — for every other child, on every pass.
+     * The verdict is cached per class, including the "no such method" one.
+     */
+    private val slotMethods = Collections.synchronizedMap(HashMap<Class<*>, java.lang.reflect.Method?>())
+
+    private fun slotOf(view: View): String {
+        val type = view.javaClass
+        val method = synchronized(slotMethods) {
+            if (slotMethods.containsKey(type)) {
+                slotMethods[type]
+            } else {
+                runCatching { type.getMethod("getSlot") }.getOrNull().also { slotMethods[type] = it }
+            }
+        } ?: return ""
+        return runCatching { method.invoke(view) as? String }.getOrNull()?.lowercase().orEmpty()
     }
 
     private fun isWifiView(view: View): Boolean {
@@ -454,10 +606,7 @@ class StatusBarIconScaleHook {
             ""
         }
         if (idName.contains("wifi")) return true
-        val slot = runCatching {
-            val method = view.javaClass.getMethod("getSlot")
-            method.invoke(view) as? String
-        }.getOrNull()?.lowercase().orEmpty()
+        val slot = slotOf(view)
         if (slot == "wifi" || slot == "wifi_deputy" || slot.contains("wifi")) return true
         val state = runCatching { view.getTag(TAG_STATUS_BAR_VIEW_STATE) }.getOrNull()
         if (state != null) {
@@ -490,13 +639,21 @@ class StatusBarIconScaleHook {
         }
     }
 
+    /**
+     * Called for every View attached in SystemUI (thousands at startup): the resource-name lookup
+     * is cached per id, and the id of a view never changes.
+     */
+    private val superXIds = HashMap<Int, Boolean>()
+
     private fun isSuperXView(view: View): Boolean {
-        val idName = if (view.id != View.NO_ID && view.id != 0) {
-            runCatching { view.resources.getResourceEntryName(view.id).lowercase() }.getOrNull().orEmpty()
-        } else {
-            ""
-        }
-        return idName.contains("superx")
+        val id = view.id
+        if (id == View.NO_ID || id == 0) return false
+        synchronized(superXIds) { superXIds[id] }?.let { return it }
+        val hit = runCatching {
+            view.resources.getResourceEntryName(id).lowercase().contains("superx")
+        }.getOrDefault(false)
+        synchronized(superXIds) { superXIds[id] = hit }
+        return hit
     }
 
     private fun getBatteryScale(context: Context): Float {
@@ -536,37 +693,37 @@ class StatusBarIconScaleHook {
     }
 
     private fun readField(instance: Any, name: String): Any? {
-        var type: Class<*>? = instance.javaClass
-        while (type != null) {
-            val field = runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
-            if (field != null) return runCatching { field.get(instance) }.getOrNull()
-            type = type.superclass
-        }
-        return null
+        return runCatching { fieldOf(instance.javaClass, name)?.get(instance) }.getOrNull()
     }
 
     private fun setFloatField(instance: Any, name: String, value: Float) {
-        var type: Class<*>? = instance.javaClass
-        while (type != null) {
-            val field = runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
-            if (field != null) {
-                runCatching { field.setFloat(instance, value) }
-                return
-            }
-            type = type.superclass
-        }
+        runCatching { fieldOf(instance.javaClass, name)?.setFloat(instance, value) }
     }
 
     private fun setIntField(instance: Any, name: String, value: Int) {
-        var type: Class<*>? = instance.javaClass
-        while (type != null) {
-            val field = runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
-            if (field != null) {
-                runCatching { field.setInt(instance, value) }
-                return
+        runCatching { fieldOf(instance.javaClass, name)?.setInt(instance, value) }
+    }
+
+    /**
+     * Field lookups are cached per class + name. The previous version walked the class hierarchy
+     * with getDeclaredField() on every single read and write — several times per icon, per status
+     * bar update.
+     */
+    private val fieldCache = Collections.synchronizedMap(HashMap<Pair<Class<*>, String>, java.lang.reflect.Field>())
+
+    private fun fieldOf(type: Class<*>, name: String): java.lang.reflect.Field? {
+        val key = type to name
+        fieldCache[key]?.let { return it }
+        var cls: Class<*>? = type
+        while (cls != null) {
+            val found = runCatching { cls.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
+            if (found != null) {
+                fieldCache[key] = found
+                return found
             }
-            type = type.superclass
+            cls = cls.superclass
         }
+        return null
     }
 
     companion object {

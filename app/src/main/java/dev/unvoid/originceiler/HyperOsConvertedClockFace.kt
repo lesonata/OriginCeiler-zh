@@ -424,10 +424,14 @@ class HyperOsConvertedClockFace @JvmOverloads constructor(
                 else -> listOf("MiSansVF.ttf")
             }
 
+            // MiSansVF.ttf 有 20 MB，原先在 hyperos/ 和 runtime/hyperos/fonts/ 各放一份完全相同的
+            // 副本。ClockFontManager 按文件名缓存解包结果，两份等价，所以先试 runtime 那份，
+            // 只有它没有的小字体（MiClock-Light 等）才回退到 hyperos/。
             for (asset in assetNames) {
-                val fullPath = "native-clock/hyperos/$asset"
-                val tf = ClockFontManager.createTypeface(context, fullPath, variation)
-                if (tf != Typeface.DEFAULT) return tf
+                for (dir in listOf("native-clock/runtime/hyperos/fonts/", "native-clock/hyperos/")) {
+                    val tf = ClockFontManager.createTypeface(context, dir + asset, variation)
+                    if (tf != Typeface.DEFAULT) return tf
+                }
             }
 
             return Typeface.create("sans-serif", Typeface.BOLD)

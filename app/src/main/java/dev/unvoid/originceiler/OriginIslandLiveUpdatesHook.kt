@@ -171,6 +171,75 @@ class OriginIslandLiveUpdatesHook {
         })
     }
 
+    /**
+     * 消息上岛时收掉系统的 heads-up 横幅。
+     *
+     * 岛上的卡片和横幅是同一份内容：微信那种「7 个联系人发来 12 条消息」会同时出现在
+     * 胶囊和横幅里，看着就是重复。这里在 SystemUI 决定「这条要不要弹横幅」的那一步直接
+     * 否掉；判定和上岛共用 [IslandNotificationCards.isMessage]，开关也共用「消息上岛」，
+     * 所以关掉上岛就自动恢复原生横幅。
+     *
+     * 只拦横幅：通知栏条目、提示音、震动都不动，岛上的卡片本身可点，入口没丢。
+     */
+    fun hookMessageHeadsUp(classLoader: ClassLoader) {
+        if (!headsUpHooked.compareAndSet(false, true)) return
+        var hooked = false
+        for (name in HEADS_UP_PROVIDERS) {
+            val type = runCatching { Class.forName(name, false, classLoader) }.getOrNull() ?: continue
+            runCatching {
+                val methods = XposedBridge.hookAllMethods(type, "shouldHeadsUp", object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (!suppressBanner()) return
+                        if (isIslandMessage(param.args.firstOrNull())) param.result = false
+                    }
+                })
+                if (methods.isNotEmpty()) {
+                    hooked = true
+                    XposedBridge.log("OriginRootToolbox: heads-up decision hooked on $name (${methods.size})")
+                }
+            }.onFailure(XposedBridge::log)
+        }
+        // 横幅最终都要进 HeadsUpManager。Android 14 起这个类搬到了 ...notification.headsup，
+        // 老版本在 ...phone；基类声明 addNotification，个别版本叫 showNotification，都试一遍。
+        for (name in HEADS_UP_MANAGERS) {
+            val type = runCatching { Class.forName(name, false, classLoader) }.getOrNull() ?: continue
+            for (method in HEADS_UP_METHODS) {
+                runCatching {
+                    val methods = XposedBridge.hookAllMethods(type, method, object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            if (!suppressBanner()) return
+                            if (!isIslandMessage(param.args.firstOrNull())) return
+                            val boolean = (param.method as? java.lang.reflect.Method)?.returnType == Boolean::class.javaPrimitiveType
+                            param.result = if (boolean) false else null
+                        }
+                    })
+                    if (methods.isNotEmpty()) {
+                        hooked = true
+                        XposedBridge.log("OriginRootToolbox: heads-up $method hooked on $name (${methods.size})")
+                    }
+                }.onFailure(XposedBridge::log)
+            }
+        }
+        if (!hooked) XposedBridge.log("OriginRootToolbox: heads-up suppression target not found")
+    }
+
+    /** 上岛开着，且用户没有把「隐藏横幅」关掉。 */
+    private fun suppressBanner(): Boolean = messagesEnabled() && hideBannerEnabled()
+
+    private fun hideBannerEnabled(): Boolean {
+        val application = currentApplication() ?: return true
+        return Settings.Global.getInt(application.contentResolver, SETTING_HIDE_BANNER, 1) == 1
+    }
+
+    /** [entry] 是 NotificationEntry（或 vivo 的同类包装），取它背后的 SBN 再按上岛规则判一次。 */
+    private fun isIslandMessage(entry: Any?): Boolean {
+        entry ?: return false
+        val sbn = runCatching {
+            entry.javaClass.getMethod("getSbn").invoke(entry) as? StatusBarNotification
+        }.getOrNull() ?: return false
+        return runCatching { IslandNotificationCards.isMessage(sbn.notification) }.getOrDefault(false)
+    }
+
     private fun hookLiveUpdateDispatch(classLoader: ClassLoader) {
         val listenerType = Class.forName(PLUGIN_LISTENER_CLASS, false, classLoader)
         synchronized(hookedDispatchClasses) {
@@ -232,11 +301,13 @@ class OriginIslandLiveUpdatesHook {
                 }
                 if (flashlight && incoming !is FlashlightIslandControlView) param.args[0] = FlashlightIslandControlView(host.context)
                 if (!flashlight && incoming != null && incoming !is CallIslandView && incoming !is OtpIslandView &&
-                    (callsEnabled() || otpEnabled())
+                    incoming !is MessageIslandView &&
+                    (callsEnabled() || otpEnabled() || messagesEnabled())
                 ) {
                     when (val card = IslandNotificationCards.findIn(incoming)) {
                         is IslandNotificationCards.CallCard -> param.args[0] = CallIslandView(host.context, card.islandTitle)
                         is IslandNotificationCards.OtpCard -> param.args[0] = OtpIslandView(host.context, card.islandTitle)
+                        is IslandNotificationCards.MessageCard -> param.args[0] = MessageIslandView(host.context, card.islandTitle)
                         null -> Unit
                     }
                 }
@@ -495,6 +566,10 @@ class OriginIslandLiveUpdatesHook {
         }
         // A call notification that turned into something else (missed call, call ended) leaves the island.
         if (cardSources[sbn.key]?.tag == CALL_TAG) runCatching { removeSourceCard(classLoader, sbn.key) }
+        if (messagesEnabled() && IslandNotificationCards.isMessage(notification)) {
+            runCatching { showMessageCard(classLoader, sbn) }.onFailure(XposedBridge::log)
+            return true
+        }
         if (otpEnabled()) {
             val code = IslandNotificationCards.extractOtp(notification) ?: return false
             runCatching { showOtpCard(classLoader, sbn, code) }.onFailure(XposedBridge::log)
@@ -532,6 +607,37 @@ class OriginIslandLiveUpdatesHook {
         val synthetic = cardNotification(sbn, CALL_TAG, title, R.drawable.ic_island_call, "")
         cardSources[sbn.key] = SourceCard(CALL_TAG, title, synthetic.key, signature)
         sendToNativeIsland(classLoader, synthetic, true)
+    }
+
+    private fun showMessageCard(classLoader: ClassLoader, sbn: StatusBarNotification) {
+        currentApplication()?.let(IslandNotificationCards::attach)
+        val notification = sbn.notification
+        val text = IslandNotificationCards.messageText(notification) ?: return
+        val sender = IslandNotificationCards.messageSender(notification) ?: appLabel(sbn.packageName)
+        val signature = "$sender|$text"
+        val existing = cardSources[sbn.key]
+        if (existing != null && existing.signature == signature) return
+        if (existing != null) removeSourceCard(classLoader, sbn.key)
+        val title = IslandNotificationCards.MARKER + sender
+        IslandNotificationCards.put(
+            IslandNotificationCards.MessageCard(
+                title,
+                onDismiss = { mainHandler.post { runCatching { removeSourceCard(classLoader, sbn.key) } } },
+                packageName = sbn.packageName,
+                appLabel = appLabel(sbn.packageName),
+                sender = sender,
+                text = text,
+                contentIntent = notification.contentIntent
+            )
+        )
+        // 岛上的胶囊只放得下一行：长文本截到 48 个字，展开后看全文。
+        val capsule = if (text.length > 48) text.subSequence(0, 48).toString() + "…" else text
+        val synthetic = cardNotification(sbn, MSG_TAG, title, R.drawable.ic_island_message, capsule)
+        cardSources[sbn.key] = SourceCard(MSG_TAG, title, synthetic.key, signature)
+        sendToNativeIsland(classLoader, synthetic, true)
+        mainHandler.postDelayed({
+            if (cardSources[sbn.key]?.title == title) runCatching { removeSourceCard(classLoader, sbn.key) }
+        }, MSG_TIMEOUT)
     }
 
     private fun showOtpCard(classLoader: ClassLoader, sbn: StatusBarNotification, code: String) {
@@ -876,8 +982,13 @@ class OriginIslandLiveUpdatesHook {
         return Settings.Global.getInt(application.contentResolver, SETTING_OTP, 0) == 1
     }
 
+    private fun messagesEnabled(): Boolean {
+        val application = currentApplication() ?: return false
+        return Settings.Global.getInt(application.contentResolver, SETTING_MESSAGES, 0) == 1
+    }
+
     private fun islandFeaturesEnabled(): Boolean =
-        enabled() || allProgressEnabled() || flashlightEnabled() || callsEnabled() || otpEnabled()
+        enabled() || allProgressEnabled() || flashlightEnabled() || callsEnabled() || otpEnabled() || messagesEnabled()
 
     private fun currentApplication(): Application? {
         return runCatching {
@@ -892,8 +1003,13 @@ class OriginIslandLiveUpdatesHook {
         const val SETTING_LOCK_SCREEN_STATE = "originroottoolbox_lock_screen_state_origin_island"
         const val SETTING_CALLS = "originroottoolbox_calls_origin_island"
         const val SETTING_OTP = "originroottoolbox_otp_origin_island"
+        const val SETTING_MESSAGES = "originroottoolbox_messages_origin_island"
+        /** 消息已经上岛时，是否还弹系统的 heads-up 横幅；默认不弹（1）。 */
+        const val SETTING_HIDE_BANNER = "originroottoolbox_messages_hide_banner"
         private const val CALL_TAG = "originceiler_call"
         private const val OTP_TAG = "originceiler_otp"
+        private const val MSG_TAG = "originceiler_msg"
+        private const val MSG_TIMEOUT = 9_000L
         private const val OTP_TIMEOUT = 60_000L
         private const val PLUGIN_LISTENER_CLASS = "com.vivo.systemuiplugin.systemui.statusbar.notification.PluginNotificationListenerImpl"
         private const val LIVE_POLICY_CLASS = "com.vivo.systemuiplugin.superx.notification.ongoing.SuperXOnGoingNotificationPolicy"
@@ -917,6 +1033,18 @@ class OriginIslandLiveUpdatesHook {
         private val flashlightCallbacks = Collections.synchronizedMap(WeakHashMap<ClassLoader, CameraManager.TorchCallback>())
         private val flashlightOffReceiverRegistered = AtomicBoolean(false)
         private val lockVisibilityHooked = AtomicBoolean(false)
+        private val headsUpHooked = AtomicBoolean(false)
+        private val HEADS_UP_PROVIDERS = arrayOf(
+            "com.android.systemui.statusbar.phone.NotificationInterruptStateProviderImpl",
+            "com.android.systemui.statusbar.notification.interruption.NotificationInterruptStateProviderImpl"
+        )
+        private val HEADS_UP_MANAGERS = arrayOf(
+            "com.android.systemui.statusbar.notification.headsup.HeadsUpManager",
+            "com.android.systemui.statusbar.notification.headsup.HeadsUpManagerImpl",
+            "com.android.systemui.statusbar.phone.HeadsUpManager",
+            "com.android.systemui.statusbar.phone.HeadsUpManagerPhone"
+        )
+        private val HEADS_UP_METHODS = arrayOf("addNotification", "showNotification")
         private val lockIslandActive = AtomicBoolean(false)
         private val lockIslandPollers = Collections.synchronizedMap(WeakHashMap<ClassLoader, Runnable>())
         private val convertedProgressKeys = Collections.synchronizedSet(mutableSetOf<String>())

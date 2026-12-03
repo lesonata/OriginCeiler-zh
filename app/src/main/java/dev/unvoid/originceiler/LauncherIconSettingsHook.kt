@@ -444,10 +444,15 @@ class LauncherIconSettingsHook {
             options
         )
         // Exact alarms need SCHEDULE_EXACT_ALARM, which the launcher lacks; a short window does not.
-        runCatching {
+        val armed = runCatching {
             context.getSystemService(AlarmManager::class.java)
-                ?.setWindow(AlarmManager.RTC, System.currentTimeMillis() + 400, 300, reopen)
-        }.onFailure { XposedBridge.log("OriginRootToolbox: icon settings reopen alarm failed: $it") }
+                ?.setWindow(AlarmManager.RTC, System.currentTimeMillis() + 400, 300, reopen) != null
+        }.getOrDefault(false)
+        if (!armed) {
+            // 挂不上闹钟就别杀进程：桌面死了没人拉回来就是黑屏，比"设置没立刻生效"严重得多。
+            XposedBridge.log("OriginRootToolbox: reopen alarm failed, skip launcher restart")
+            return
+        }
         Process.killProcess(Process.myPid())
     }
 

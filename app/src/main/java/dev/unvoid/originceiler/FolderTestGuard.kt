@@ -1,10 +1,7 @@
 package dev.unvoid.originceiler
 
-// Packaging guard for the side-by-side folder-test build (applicationId
-// dev.unvoid.originceiler.foldertest). LSPosed scope synchronization runs exactly like the
-// original module, but every statement it writes is filtered on this build's own package id, so it
-// never re-points or extends the production module's row. What stays suppressed here are the
-// automatic root actions that mutate state shared with an installed original module
-// (Settings.Global migration cleanup, force-stops, boot/update feature restores for assistant /
-// whisper recognition / package installer). User-initiated feature toggles are untouched.
+// Kept from the side-by-side folder-test build. applicationId is back to the production id, so
+// this is now false and every automatic root action (settings cleanup, force-stops, boot/update
+// restores) runs again. The flag stays so a test build can still be produced by changing
+// applicationId alone.
 val isFolderTestBuild: Boolean = BuildConfig.APPLICATION_ID != "dev.unvoid.originceiler"

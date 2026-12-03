@@ -2,5 +2,5 @@
 <resources>
     <!-- Launcher label for the side-by-side folder-test build. Only the label changes; no in-app
          "OriginCeiler" copy is rewritten, so feature screens stay comparable to the original. -->
-    <string name="app_name" translatable="false">OriginCeiler Folder Test</string>
+    <string name="app_name" translatable="false">OriginCeiler 中文版</string>
 </resources>

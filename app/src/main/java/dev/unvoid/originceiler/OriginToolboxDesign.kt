@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,10 +95,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalView
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.text.TextStyle
@@ -1066,12 +1070,15 @@ internal fun DesktopGridCard(state: UiState, model: MainViewModel) {
                     text = "Reset (${state.launcherOriginalColumns}×${state.launcherOriginalRows})",
                     onClick = { model.resetLauncherGrid() },
                     modifier = Modifier.weight(1f),
-                    enabled = canReset
+                    enabled = canReset && !state.launcherGridBusy
                 )
                 OriginButton(
-                    text = "Apply",
+                    // 应用要杀掉桌面再拉回来，最多等十几秒；这期间按钮必须锁住，
+                    // 连点会叠出多次 force-stop，桌面更难回来。
+                    text = if (state.launcherGridBusy) "Applying…" else "Apply",
                     onClick = { model.applyLauncherGrid() },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    enabled = !state.launcherGridBusy
                 )
             }
         }
@@ -1343,6 +1350,7 @@ private fun SettingsScreen(state: UiState, listState: LazyListState, model: Main
     }
     val themes = listOf("Auto", "Dark", "Light")
     var showDebug by remember { mutableStateOf(false) }
+    var showSupport by remember { mutableStateOf(false) }
     top.yukonga.miuix.kmp.overlay.OverlayDialog(
         show = showDebug,
         title = tr("Debug menu"),
@@ -1373,15 +1381,6 @@ private fun SettingsScreen(state: UiState, listState: LazyListState, model: Main
                 title = "Appearance",
                 rows = listOf(
                     { ThemeSegmentRow(state.appThemeMode, themes, model::setAppThemeMode) },
-                    {
-                        // Language names stay in their own language, so they are not run through tr().
-                        ThemeSegmentRow(
-                            selected = if (AppLanguage.current == AppLanguage.RUSSIAN) 1 else 0,
-                            names = listOf("English", "Русский"),
-                            title = "Language",
-                            onSelect = { AppLanguage.set(context, if (it == 1) AppLanguage.RUSSIAN else AppLanguage.ENGLISH) }
-                        )
-                    },
                     { Toggle("System colors", "Use Android Monet colors throughout the application", state.monetColors, model::setMonetColors) },
                     { ValueSlider("Interface scale", state.uiScale, 80f..125f, "%", model::setUiScale) },
                     { Toggle("Liquid Glass navigation", "Refraction and transparency for the navigation panel", state.liquidGlassBar, model::setLiquidGlassBar) },
@@ -1392,46 +1391,51 @@ private fun SettingsScreen(state: UiState, listState: LazyListState, model: Main
         item {
             SettingsGroup(
                 title = "About",
-                rows = listOf(
-                    {
+                rows = buildList {
+                    add {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Version", color = OriginTextPrimary, modifier = Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                             Text(version, color = OriginTextSecondary, fontSize = 14.sp)
                         }
-                    },
-                    {
+                    }
+                    add {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/oosthemes"))) }
+                                .clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_URL))) }
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("Telegram releases channel", color = OriginTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text("GitHub repository", color = OriginTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(2.dp))
-                                Text("@oosthemes", color = OriginTextSecondary, fontSize = 12.5.sp)
+                                Text("github.com/lesonata", color = OriginTextSecondary, fontSize = 12.5.sp)
                             }
                             Icon(Icons.Default.KeyboardArrowRight, null, Modifier.size(22.dp), tint = OriginTextTertiary)
                         }
-                    },
-                    {
+                    }
+                    add {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SUPPORT_URL))) }
+                                .clickable { showSupport = !showSupport }
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text("Support development", color = OriginTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(2.dp))
-                                Text("Donate via YooMoney", color = OriginTextSecondary, fontSize = 12.5.sp)
+                                Text("WeChat QR code and QQ contact", color = OriginTextSecondary, fontSize = 12.5.sp)
                             }
-                            Icon(Icons.Default.KeyboardArrowRight, null, Modifier.size(22.dp), tint = OriginTextTertiary)
+                            Icon(
+                                Icons.Default.KeyboardArrowRight, null,
+                                Modifier.size(22.dp).rotate(if (showSupport) 90f else 0f),
+                                tint = OriginTextTertiary
+                            )
                         }
-                    },
-                    {
+                    }
+                    if (showSupport) add { SupportPanel() }
+                    add {
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -1443,8 +1447,50 @@ private fun SettingsScreen(state: UiState, listState: LazyListState, model: Main
                             Icon(Icons.Default.KeyboardArrowRight, null, Modifier.size(22.dp), tint = OriginTextTertiary)
                         }
                     }
-                )
+                }
             )
+        }
+    }
+}
+
+/**
+ * 支持开发：直接展开收款码，不再跳浏览器。二维码在 drawable-nodpi 里，按屏幕密度不缩放，
+ * 保证扫码清晰；QQ 一行点了复制。
+ */
+@Composable
+internal fun SupportPanel(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Image(
+            painter = painterResource(R.drawable.donate_wechat),
+            contentDescription = "WeChat donation QR code",
+            modifier = Modifier.width(196.dp).clip(RoundedCornerShape(16.dp)),
+            contentScale = ContentScale.FillWidth
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("Scan with WeChat. Thank you", color = OriginTextSecondary, fontSize = 12.5.sp)
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(OriginFillGray)
+                .clickable {
+                    runCatching {
+                        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("QQ", "1448339369"))
+                    }
+                    copied = true
+                }
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("QQ 1448339369", color = OriginTextPrimary, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(if (copied) "Copied" else "Copy", color = OriginAccent, fontSize = 13.sp)
         }
     }
 }
@@ -1726,13 +1772,28 @@ private fun ScopeScreen(scope: AppScope, state: UiState, model: MainViewModel, o
                         }
                     }
                 }
-                "settings" -> item {
-                    SettingsGroup("Appearance", rows = buildList {
-                        add { Toggle("Material adaptive theme", "Adaptive spacing between preference containers instead of dividers", state.settingsAdaptiveTheme, model::setSettingsAdaptiveTheme) }
-                        if (state.settingsAdaptiveTheme) {
-                            add { ValueSlider("Container spacing", state.settingsContainerGap, 0f..24f, " dp", model::setSettingsContainerGap) }
-                        }
-                    })
+                "settings" -> {
+                    item {
+                        SettingsGroup("Appearance", rows = buildList {
+                            add { Toggle("Material adaptive theme", "Adaptive spacing between preference containers instead of dividers", state.settingsAdaptiveTheme, model::setSettingsAdaptiveTheme) }
+                            if (state.settingsAdaptiveTheme) {
+                                add { ValueSlider("Container spacing", state.settingsContainerGap, 0f..24f, " dp", model::setSettingsContainerGap) }
+                            }
+                        })
+                    }
+                    item {
+                        SettingsGroup("Diagnostics", rows = buildList {
+                            add {
+                                Toggle(
+                                    "Safe mode",
+                                    "Stop every hook and reboot: the phone starts exactly as stock. Turn it on when the module breaks the system and LSPosed is not reachable",
+                                    state.safeMode,
+                                    model::setSafeMode
+                                )
+                            }
+                            add { GroupActionRow("Restart the system UI", model::recoverSystemUi) }
+                        })
+                    }
                 }
                 "android" -> item {
                     SettingsGroup("Network", rows = listOf(
@@ -1780,7 +1841,7 @@ private fun ScopeScreen(scope: AppScope, state: UiState, model: MainViewModel, o
                 }
                 "bluelm" -> item {
                     SettingsGroup("Assistant", rows = listOf(
-                        { Toggle("BlueLM Copilot Russification", "Russian interface and local Whisper speech recognition for every call, including Jovi via the power button", state.blueLmRussian, model::setBlueLmRussian) },
+                        // BlueLM 俄语化已下线：界面只有中文，俄语翻译的挂钩也不再安装。
                         { Toggle("Power Button Gemini trigger", "Open VISTrigger instead of Vivo Copilot", state.powerButtonGemini, model::setPowerButtonGemini) }
                     ))
                 }
@@ -1810,13 +1871,17 @@ private fun ScopeScreen(scope: AppScope, state: UiState, model: MainViewModel, o
                         )
                     }
                     item {
-                        SettingsGroup("Origin Island", rows = listOf(
-                            { Toggle("Live Updates", "Use Vivo's native OriginIsland pipeline", state.liveUpdatesInOriginIsland, model::setLiveUpdatesInOriginIsland) },
-                            { Toggle("All progress notifications", "Convert progress notifications to Vivo SuperX", state.allProgressInOriginIsland, model::setAllProgressInOriginIsland) },
-                            { Toggle("Flashlight controls", "Brightness control in an expanded island", state.flashlightInOriginIsland, model::setFlashlightInOriginIsland) },
-                            { Toggle("Calls", "Show current calls in the island with the call's own buttons", state.callsInOriginIsland, model::setCallsInOriginIsland) },
-                            { Toggle("One-time codes", "Show verification codes in the island with a copy button", state.otpInOriginIsland, model::setOtpInOriginIsland) }
-                        ))
+                        SettingsGroup("Origin Island", rows = buildList {
+                            add { Toggle("Live Updates", "Use Vivo's native OriginIsland pipeline", state.liveUpdatesInOriginIsland, model::setLiveUpdatesInOriginIsland) }
+                            add { Toggle("All progress notifications", "Convert progress notifications to Vivo SuperX", state.allProgressInOriginIsland, model::setAllProgressInOriginIsland) }
+                            add { Toggle("Flashlight controls", "Brightness control in an expanded island", state.flashlightInOriginIsland, model::setFlashlightInOriginIsland) }
+                            add { Toggle("Calls", "Show current calls in the island with the call's own buttons", state.callsInOriginIsland, model::setCallsInOriginIsland) }
+                            add { Toggle("One-time codes", "Show verification codes in the island with a copy button", state.otpInOriginIsland, model::setOtpInOriginIsland) }
+                            add { Toggle("Messages", "Chat and message notifications slide into the island for a few seconds, tap to open", state.messagesInOriginIsland, model::setMessagesInOriginIsland) }
+                            if (state.messagesInOriginIsland) {
+                                add { Toggle("Hide system banners", "The message is already on the island, so the heads-up banner stays away. Off brings the stock banner back.", state.hideMessageBanners, model::setHideMessageBanners) }
+                            }
+                        })
                     }
                 }
             }
