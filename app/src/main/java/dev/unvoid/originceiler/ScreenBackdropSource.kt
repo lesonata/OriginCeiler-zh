@@ -72,7 +72,7 @@ object ScreenBackdropSource {
         }
     }
 
-    private const val RECHECK_MS = 2500L
+    private const val RECHECK_MS = 3500L
 
     @Volatile
     private var lockBackdrop: Bitmap? = null

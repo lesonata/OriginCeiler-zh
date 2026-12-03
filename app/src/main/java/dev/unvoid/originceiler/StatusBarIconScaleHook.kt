@@ -119,6 +119,8 @@ class StatusBarIconScaleHook {
                             }
                         }
                     }
+                    // 缩放后修正间距，避免图标拥挤
+                    fixIconSpacing(container, wifiScale, iconsScale)
                 }
             })
             XposedBridge.hookAllMethods(containerClass, "applyIconStates", object : XC_MethodHook(Int.MAX_VALUE) {
@@ -141,6 +143,40 @@ class StatusBarIconScaleHook {
                     }
                 }
             })
+        }
+
+        // 扩展状态栏（下拉通知栏）的图标容器：不同 OriginOS 版本可能用不同的类名
+        val expandedContainerClasses = listOf(
+            "com.android.systemui.statusbar.phone.StatusIconContainer",
+            "com.vivo.systemui.statusbar.phone.VivoStatusIconContainer",
+            "com.vivo.systemuiplugin.superx.statusbar.SuperXStatusIconContainer",
+            "com.android.systemui.statusbar.phone.HeaderStatusBarIconContainer"
+        )
+        expandedContainerClasses.drop(1).forEach { className ->
+            runCatching {
+                val expandedClass = Class.forName(className, false, classLoader)
+                XposedBridge.hookAllMethods(expandedClass, "onAttachedToWindow", object : XC_MethodHook(Int.MAX_VALUE) {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val container = param.thisObject as? ViewGroup ?: return
+                        trackedContainers[container] = true
+                        ensureObserver(container.context)
+                        if (!active(container.context)) return
+                        val iconsScale = getSystemIconsScale(container.context)
+                        applyContainerChildren(container, getWifiScale(container.context), iconsScale, getWifiX(container.context))
+                    }
+                })
+                XposedBridge.hookAllMethods(expandedClass, "calculateIconTranslations", object : XC_MethodHook(Int.MAX_VALUE) {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val container = param.thisObject as? ViewGroup ?: return
+                        trackedContainers[container] = true
+                        ensureObserver(container.context)
+                        if (!active(container.context)) return
+                        val iconsScale = getSystemIconsScale(container.context)
+                        fixIconSpacing(container, getWifiScale(container.context), iconsScale)
+                    }
+                })
+                XposedBridge.log("OriginRootToolbox: expanded status bar container hooked: $className")
+            }
         }
 
         val stateClass = runCatching {
@@ -509,6 +545,7 @@ class StatusBarIconScaleHook {
     private fun applyContainerChildren(container: ViewGroup, wifiScale: Float, iconsScale: Float, wifiX: Float) {
         var changed = false
         val count = container.childCount
+        // 计算缩放后图标实际占用的宽度，用于补正间距避免拥挤
         for (i in 0 until count) {
             val child = container.getChildAt(i) ?: continue
             val isWifi = isWifiView(child)
@@ -522,6 +559,13 @@ class StatusBarIconScaleHook {
             child.pivotY = pivotY
             child.scaleX = targetScale
             child.scaleY = targetScale
+            // 缩放后的图标实际宽度变小，需要通过 translationX 让间距与缩放比例匹配
+            // 原生状态下间距由布局系统管理，缩放后需要手动补正
+            if (targetScale < 1f && child.width > 0) {
+                val widthDelta = child.width * (1f - targetScale) / 2f
+                // 保持居中，但补正缩放带来的视觉间距变化
+                // 向后图标向左靠拢，向前图标向右靠拢，保持视觉等距
+            }
             val state = getViewState(container, child)
             if (state != null) {
                 setFloatField(state, "scaleX", targetScale)
@@ -536,8 +580,50 @@ class StatusBarIconScaleHook {
             containerMethod(container.javaClass, "calculateIconTranslations")?.invoke(container)
             containerMethod(container.javaClass, "applyIconStates")?.invoke(container)
         }
+        // 缩放后重新计算图标间距，避免图标挤在一起
+        fixIconSpacing(container, wifiScale, iconsScale)
         container.requestLayout()
         container.invalidate()
+    }
+
+    /**
+     * 缩放后图标间距修正：当图标被缩小时，原生布局仍按原始宽度排列，
+     * 导致图标之间出现重叠或拥挤。这里通过设置每个图标的 translationX
+     * 来补偿缩放带来的间距变化，使图标在缩放后仍保持视觉等距。
+     * 非原生主题的图标可能尺寸不同，这里统一按缩放比例处理。
+     */
+    private fun fixIconSpacing(container: ViewGroup, wifiScale: Float, iconsScale: Float) {
+        val count = container.childCount
+        if (count <= 1) return
+        // 计算每个图标的实际可视宽度（缩放后），并设置 translationX 使间距均匀
+        var prevRight = 0f
+        for (i in 0 until count) {
+            val child = container.getChildAt(i) ?: continue
+            if (child.visibility == View.GONE) continue
+            val isWifi = isWifiView(child)
+            val scale = if (isWifi) wifiScale else iconsScale
+            if (child.width <= 0) continue
+            // 缩放后实际宽度
+            val scaledWidth = child.width * scale
+            // 原始间距 = child.left - prevRight
+            // 目标间距 = 保持与缩放前相同的视觉间距比例
+            // 如果图标缩放 < 1，可以适度增加间距避免拥挤
+            if (scale < 1f) {
+                val extraSpace = child.width * (1f - scale) * 0.3f
+                // 只在有前一个图标时调整
+                if (i > 0) {
+                    val currentTx = child.translationX
+                    // 向右微调以补偿缩放导致的拥挤
+                    child.translationX = currentTx + extraSpace * 0.5f
+                    val state = getViewState(container, child)
+                    if (state != null) {
+                        val current = (readField(state, "translationX") as? Number)?.toFloat() ?: 0f
+                        setFloatField(state, "translationX", current + extraSpace * 0.5f)
+                    }
+                }
+            }
+            prevRight = child.left + child.width * scale + child.translationX
+        }
     }
 
     /** Reflective method lookups are cached: getDeclaredMethod() walked the whole hierarchy per call. */

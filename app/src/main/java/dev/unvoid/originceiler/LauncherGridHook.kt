@@ -24,14 +24,19 @@ class LauncherGridHook {
      */
     fun install(classLoader: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return
+        // 动态发现：不同 OriginOS 版本的混淆名不同，先尝试已知名，再扫描方法签名兜底
         runCatching { hookEnvironment(classLoader) }
             .onFailure { XposedBridge.log("OriginRootToolbox: LauncherGridHook environment hook failed: $it") }
         runCatching { hookLayoutUtils(classLoader) }
             .onFailure { XposedBridge.log("OriginRootToolbox: LauncherGridHook b4.g hook failed: $it") }
+        runCatching { hookLayoutUtilsDynamic(classLoader) }
+            .onFailure { XposedBridge.log("OriginRootToolbox: LauncherGridHook dynamic b4.g hook failed: $it") }
         runCatching { hookFolderFit() }
             .onFailure { XposedBridge.log("OriginRootToolbox: LauncherGridHook folder hook failed: $it") }
         runCatching { hookLayoutPrefs(classLoader) }
             .onFailure { XposedBridge.log("OriginRootToolbox: LauncherGridHook o7.h hook failed: $it") }
+        runCatching { hookLayoutPrefsDynamic(classLoader) }
+            .onFailure { XposedBridge.log("OriginRootToolbox: LauncherGridHook dynamic prefs hook failed: $it") }
         XposedBridge.log("OriginRootToolbox: LauncherGridHook installed on ${android.os.Build.MODEL} (SDK ${android.os.Build.VERSION.SDK_INT})")
         XposedBridge.log("OriginRootToolbox: launcher compat ${compatSummary(classLoader)}")
     }
@@ -45,12 +50,19 @@ class LauncherGridHook {
             Class.forName("com.bbk.launcher2.environment.LauncherEnvironmentManagerMain", false, classLoader)
         }.getOrNull()
         val names = env?.declaredMethods?.map { it.name }?.toSet().orEmpty()
-        val wanted = listOf("y1", "Ja", "J9", "S8", "Z7")
+        // 已知的混淆方法名 + 常见变体
+        val wanted = listOf("y1", "Ja", "J9", "S8", "Z7", "y2", "Jb", "J8", "S9", "Z8", "Ka", "K9")
         val present = wanted.filter { it in names }
+        // 尝试通过方法签名找到等价方法
+        val gridMethodsBySig = env?.declaredMethods?.filter {
+            // Ja(II) 等价：接收两个 int 参数的方法
+            it.parameterTypes.size == 2 &&
+                it.parameterTypes.all { p -> p == Int::class.javaPrimitiveType }
+        }?.map { it.name }?.toList() ?: emptyList()
         val utils = runCatching { Class.forName("b4.g", false, classLoader) }.getOrNull() != null
         val prefs = runCatching { Class.forName("o7.h", false, classLoader) }.getOrNull() != null
         val cell = runCatching { Class.forName("com.bbk.launcher2.ui.CellLayout", false, classLoader) }.getOrNull() != null
-        return "env=${env != null} methods=${present.size}/${wanted.size}$present b4.g=$utils o7.h=$prefs cell=$cell"
+        return "env=${env != null} methods=${present.size}/${wanted.size}$present sigGridMethods=$gridMethodsBySig b4.g=$utils o7.h=$prefs cell=$cell"
     }
 
     private fun hookEnvironment(classLoader: ClassLoader) {
@@ -126,6 +138,34 @@ class LauncherGridHook {
                 if (param.args.isEmpty()) param.result = grid.second
             }
         })
+
+        // 动态兜底：当 S8/Z7 不存在时，扫描 env 中返回 Int 且无参数的方法，
+        // 根据字段名 t/u 推断哪个是 countX 哪个是 countY
+        if (env.declaredMethods.none { it.name == "S8" } || env.declaredMethods.none { it.name == "Z7" }) {
+            env.declaredMethods.filter {
+                it.parameterTypes.isEmpty() && it.returnType == Int::class.javaPrimitiveType
+            }.forEach { method ->
+                // 跳过已 hook 的方法
+                if (method.name in listOf("S8", "Z7", "S9", "Z8")) return@forEach
+                runCatching {
+                    XposedBridge.hookAllMethods(env, method.name, object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val grid = getCustomGrid() ?: return
+                            if (param.args.isNotEmpty()) return
+                            // 通过返回值与缓存的 t/u 对比判断
+                            val t = getIntField(param.thisObject, "t")
+                            val u = getIntField(param.thisObject, "u")
+                            if (t != null && param.result == t) {
+                                param.result = grid.first
+                            } else if (u != null && param.result == u) {
+                                param.result = grid.second
+                            }
+                        }
+                    })
+                }
+            }
+            XposedBridge.log("OriginRootToolbox: LauncherGridHook: S8/Z7 not found, dynamic scan applied")
+        }
     }
 
     /**
@@ -225,6 +265,157 @@ class LauncherGridHook {
         v.scaleY = scale
         v.translationX = host.width / 2f - cx
         v.translationY = host.height / 2f - cy
+    }
+
+    /**
+     * 动态发现布局工具类：当已知的混淆名 b4.g 不存在时，扫描 dex 中包含 IntArray 参数且
+     * 名称与布局校验相关的方法。匹配vivo各版本布局白名单类的通用特征。
+     */
+    private fun hookLayoutUtilsDynamic(classLoader: ClassLoader) {
+        val knownNames = listOf("b4.g", "b4.h", "b4.f", "c4.g", "a4.g", "d4.g", "e4.g")
+        val utils = knownNames.firstNotNullOfOrNull { name ->
+            runCatching { Class.forName(name, false, classLoader) }.getOrNull()
+        }
+        if (utils != null) return // 已知的类已在上一步 hook 过
+
+        // 扫描所有已加载的类，找包含 checkAndCorrectLayoutCountXY 语义的方法
+        val candidate = findLayoutUtilsClass(classLoader) ?: run {
+            XposedBridge.log("OriginRootToolbox: LauncherGridHook dynamic: no layout utils class found, grid may not work on this OriginOS version")
+            return
+        }
+        XposedBridge.log("OriginRootToolbox: LauncherGridHook dynamic: found layout utils at ${candidate.name}")
+
+        // hook 所有的接收 IntArray 参数的方法
+        candidate.declaredMethods.forEach { method ->
+            if (method.parameterTypes.size == 1 && method.parameterTypes[0] == IntArray::class.java) {
+                runCatching {
+                    XposedBridge.hookAllMethods(candidate, method.name, object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val arr = param.args.singleOrNull() as? IntArray ?: return
+                            val grid = getCustomGrid() ?: return
+                            if (arr.size != 2) return
+                            arr[0] = grid.first
+                            arr[1] = grid.second
+                            if (method.returnType == Boolean::class.javaPrimitiveType) param.result = false
+                            else if (method.returnType == IntArray::class.java) param.result = arr
+                        }
+                    })
+                }
+            }
+        }
+    }
+
+    /**
+     * 通过 ClassLoader 扫描找到布局工具类。使用 dex 反射枚举类名，
+     * 寻找包含接收 IntArray 且返回 Boolean/IntArray 的方法的类。
+     */
+    private fun findLayoutUtilsClass(classLoader: ClassLoader): Class<*>? {
+        return runCatching {
+            // 尝试从 PathClassLoader 的 dexElements 枚举类
+            val pathList = runCatching {
+                classLoader.javaClass.superclass?.getDeclaredField("pathList")?.apply { isAccessible = true }?.get(classLoader)
+            }.getOrNull() ?: classLoader.javaClass.getDeclaredField("pathList").apply { isAccessible = true }.get(classLoader)
+
+            val dexElements = pathList?.javaClass?.getDeclaredField("dexElements")?.apply { isAccessible = true }?.get(pathList) as? Array<*> ?: return@runCatching null
+
+            for (element in dexElements) {
+                val dexFile = runCatching {
+                    element?.javaClass?.getDeclaredField("dexFile")?.apply { isAccessible = true }?.get(element)
+                }.getOrNull() ?: continue
+                val entries = runCatching {
+                    dexFile?.javaClass?.getDeclaredMethod("entries")?.invoke(dexFile) as? java.util.Enumeration<String>
+                }.getOrNull() ?: continue
+
+                while (entries.hasMoreElements()) {
+                    val className = entries.nextElement()
+                    if (!className.matches(Regex("^[a-z]\\d?\\.g$|^[a-z]\\d?\\.h$|^[a-z]\\d?\\.f$"))) continue
+                    val clazz = runCatching { Class.forName(className, false, classLoader) }.getOrNull() ?: continue
+                    // 确认这个类有接收 IntArray 的方法
+                    val hasIntArrayMethod = clazz.declaredMethods.any {
+                        it.parameterTypes.size == 1 && it.parameterTypes[0] == IntArray::class.java &&
+                            (it.returnType == Boolean::class.javaPrimitiveType || it.returnType == IntArray::class.java)
+                    }
+                    if (hasIntArrayMethod) return@runCatching clazz
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    /**
+     * 动态发现布局偏好类：当 o7.h 不存在时，扫描 dex 找到 SharedPreferences 包装类。
+     */
+    private fun hookLayoutPrefsDynamic(classLoader: ClassLoader) {
+        val knownNames = listOf("o7.h", "o7.g", "o7.i", "n7.h", "p7.h", "q7.h")
+        val prefs = knownNames.firstNotNullOfOrNull { name ->
+            runCatching { Class.forName(name, false, classLoader) }.getOrNull()
+        }
+        if (prefs != null) return // 已知的类已在上一步 hook 过
+
+        // 扫描找到包含getInt(String, int)方法且类名为单字母+数字.单字母的类
+        val candidate = findPrefsClass(classLoader) ?: run {
+            XposedBridge.log("OriginRootToolbox: LauncherGridHook dynamic: no prefs class found")
+            return
+        }
+        XposedBridge.log("OriginRootToolbox: LauncherGridHook dynamic: found prefs at ${candidate.name}")
+
+        // hook 所有接收(String, Int)返回Int的方法
+        candidate.declaredMethods.forEach { method ->
+            if (method.parameterTypes.size == 2 &&
+                method.parameterTypes[0] == String::class.java &&
+                method.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                method.returnType == Int::class.javaPrimitiveType
+            ) {
+                runCatching {
+                    XposedBridge.hookAllMethods(candidate, method.name, object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val grid = getCustomGrid() ?: return
+                            // 根据参数名判断是行还是列：无法精确判断时，根据默认值推断
+                            val defaultValue = param.args[1] as Int
+                            // 列数通常 ≤ 6, 行数通常 ≥ 5
+                            if (defaultValue <= 6 && defaultValue >= 3) {
+                                param.result = grid.first
+                            } else if (defaultValue >= 5) {
+                                param.result = grid.second
+                            }
+                        }
+                    })
+                }
+            }
+        }
+    }
+
+    private fun findPrefsClass(classLoader: ClassLoader): Class<*>? {
+        return runCatching {
+            val pathList = runCatching {
+                classLoader.javaClass.superclass?.getDeclaredField("pathList")?.apply { isAccessible = true }?.get(classLoader)
+            }.getOrNull() ?: classLoader.javaClass.getDeclaredField("pathList").apply { isAccessible = true }.get(classLoader)
+
+            val dexElements = pathList?.javaClass?.getDeclaredField("dexElements")?.apply { isAccessible = true }?.get(pathList) as? Array<*> ?: return@runCatching null
+
+            for (element in dexElements) {
+                val dexFile = runCatching {
+                    element?.javaClass?.getDeclaredField("dexFile")?.apply { isAccessible = true }?.get(element)
+                }.getOrNull() ?: continue
+                val entries = runCatching {
+                    dexFile?.javaClass?.getDeclaredMethod("entries")?.invoke(dexFile) as? java.util.Enumeration<String>
+                }.getOrNull() ?: continue
+
+                while (entries.hasMoreElements()) {
+                    val className = entries.nextElement()
+                    if (!className.matches(Regex("^[a-z]\\d?\\.[a-z]$"))) continue
+                    val clazz = runCatching { Class.forName(className, false, classLoader) }.getOrNull() ?: continue
+                    val hasGetIntMethod = clazz.declaredMethods.any {
+                        it.parameterTypes.size == 2 &&
+                            it.parameterTypes[0] == String::class.java &&
+                            it.parameterTypes[1] == Int::class.javaPrimitiveType &&
+                            it.returnType == Int::class.javaPrimitiveType
+                    }
+                    if (hasGetIntMethod) return@runCatching clazz
+                }
+            }
+            null
+        }.getOrNull()
     }
 
     private val swapped = ThreadLocal<Boolean>()

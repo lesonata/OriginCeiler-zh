@@ -320,15 +320,15 @@ object IslandNotificationCards {
             if (Build.VERSION.SDK_INT >= 33) extras.getParcelable(key, PendingIntent::class.java)
             else @Suppress("DEPRECATION") extras.getParcelable(key) as? PendingIntent
         }.getOrNull()
-        intent("android.declineIntent")?.let { result += CallAction("Отклонить", it, ActionKind.DECLINE, null) }
-        intent("android.hangUpIntent")?.let { result += CallAction("Завершить", it, ActionKind.DECLINE, null) }
+        intent("android.declineIntent")?.let { result += CallAction("拒接", it, ActionKind.DECLINE, null) }
+        intent("android.hangUpIntent")?.let { result += CallAction("挂断", it, ActionKind.DECLINE, null) }
         notification.actions.orEmpty().forEach { action ->
             val pending = action.actionIntent ?: return@forEach
             if (result.any { it.intent == pending }) return@forEach
             result += CallAction(action.title ?: "", pending, actionKind(action.title), action.getIcon())
         }
         intent("android.answerIntent")?.let { answer ->
-            if (result.none { it.intent == answer }) result += CallAction("Ответить", answer, ActionKind.ANSWER, null)
+            if (result.none { it.intent == answer }) result += CallAction("接听", answer, ActionKind.ANSWER, null)
         }
         // Keep the iOS order: decline on the left, answer on the right, everything else in between.
         return result.sortedBy { if (it.kind == ActionKind.DECLINE) 0 else if (it.kind == ActionKind.OTHER) 1 else 2 }.take(4)
@@ -484,6 +484,92 @@ private const val RED = 0xFFFF3B30.toInt()
 private const val SECONDARY_TEXT = 0x99FFFFFF.toInt()
 private const val NEUTRAL_BUTTON = 0x33FFFFFF
 
+/**
+ * 从 View 树中采样背景颜色，用于让原子岛卡片背景自适应当前页面而非固定黑色。
+ * 向上遍历父 View，找到第一个有非透明背景的 View，返回其背景色。
+ * 如果找不到（全透明），回退到半透明黑色（原来的行为）。
+ */
+private fun sampleBackgroundColor(view: View): Int {
+    var current: View? = view
+    repeat(20) {
+        val v = current ?: return 0xCC000000.toInt()
+        // 优先检查 background drawable
+        val bg = v.background
+        if (bg != null) {
+            val color = runCatching {
+                when (bg) {
+                    is android.graphics.drawable.ColorDrawable -> bg.color
+                    is android.graphics.drawable.GradientDrawable -> {
+                        // 渐变背景取中心色
+                        runCatching {
+                            val colors = bg.colors
+                            colors?.let { it[it.size / 2] } ?: 0xCC000000.toInt()
+                        }.getOrDefault(0xCC000000.toInt())
+                    }
+                    else -> 0
+                }
+            }.getOrDefault(0)
+            if (color != 0 && android.graphics.Color.alpha(color) > 0) return color
+        }
+        // 检查 View 自身的背景色属性（vivo 的一些自定义 View 用 setBackgroundColor）
+        if (v is android.view.View) {
+            val bgColor = runCatching {
+                val field = android.view.View::class.java.getDeclaredField("mBackgroundResource")
+                field.isAccessible = true
+                val resId = field.getInt(v)
+                if (resId != 0) {
+                    val td = android.util.TypedValue()
+                    if (v.context.resources.getValue(resId, td, true) && td.type == android.util.TypedValue.TYPE_INT_COLOR_ARGB8) {
+                        td.data
+                    } else 0
+                } else 0
+            }.getOrDefault(0)
+            if (bgColor != 0 && android.graphics.Color.alpha(bgColor) > 0) return bgColor
+        }
+        current = v.parent as? View
+    }
+    // 找不到背景色，根据是否暗色模式决定回退色
+    val isDark = runCatching {
+        val mode = view.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        mode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }.getOrDefault(true)
+    return if (isDark) 0xCC000000.toInt() else 0xCCFFFFFF.toInt()
+}
+
+/**
+ * 根据背景色计算文字颜色：亮色背景用深色文字，暗色背景用白色文字。
+ */
+private fun adaptiveTextColor(bgColor: Int): Int {
+    val r = android.graphics.Color.red(bgColor) / 255f
+    val g = android.graphics.Color.green(bgColor) / 255f
+    val b = android.graphics.Color.blue(bgColor) / 255f
+    // 相对亮度（WCAG 简化版）
+    val luminance = 0.299f * r + 0.587f * g + 0.114f * b
+    return if (luminance > 0.5f) 0xCC000000.toInt() else Color.WHITE
+}
+
+/**
+ * 根据背景色计算次要文字颜色。
+ */
+private fun adaptiveSecondaryText(bgColor: Int): Int {
+    val r = android.graphics.Color.red(bgColor) / 255f
+    val g = android.graphics.Color.green(bgColor) / 255f
+    val b = android.graphics.Color.blue(bgColor) / 255f
+    val luminance = 0.299f * r + 0.587f * g + 0.114f * b
+    return if (luminance > 0.5f) 0x99000000.toInt() else 0x99FFFFFF.toInt()
+}
+
+/**
+ * 根据背景色计算中性按钮背景色。
+ */
+private fun adaptiveNeutralButton(bgColor: Int): Int {
+    val r = android.graphics.Color.red(bgColor) / 255f
+    val g = android.graphics.Color.green(bgColor) / 255f
+    val b = android.graphics.Color.blue(bgColor) / 255f
+    val luminance = 0.299f * r + 0.587f * g + 0.114f * b
+    return if (luminance > 0.5f) 0x33000000 else 0x33FFFFFF
+}
+
 /** Expanded island card for an ongoing or incoming call, with the buttons the call notification itself provides. */
 class CallIslandView(context: Context, private val title: String) : LinearLayout(context) {
     private val avatar = ImageView(context)
@@ -492,6 +578,10 @@ class CallIslandView(context: Context, private val title: String) : LinearLayout
     private val chronometer = Chronometer(context)
     private val buttons = LinearLayout(context)
     private val listener: () -> Unit = { post(::bind) }
+    @Volatile private var adaptiveBgColor = 0xCC000000.toInt()
+    @Volatile private var adaptiveText = Color.WHITE
+    @Volatile private var adaptiveSecondary = SECONDARY_TEXT
+    @Volatile private var adaptiveNeutral = NEUTRAL_BUTTON
 
     init {
         orientation = VERTICAL
@@ -506,25 +596,25 @@ class CallIslandView(context: Context, private val title: String) : LinearLayout
             scaleType = ImageView.ScaleType.CENTER_CROP
             outlineProvider = ovalOutline
             clipToOutline = true
-            background = circle(NEUTRAL_BUTTON)
+            background = circle(adaptiveNeutral)
         }
         header.addView(avatar, LayoutParams(context.dp(48f), context.dp(48f)))
         val texts = LinearLayout(context).apply { orientation = VERTICAL }
         name.apply {
-            setTextColor(Color.WHITE)
+            setTextColor(adaptiveText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         subtitle.apply {
-            setTextColor(SECONDARY_TEXT)
+            setTextColor(adaptiveSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         chronometer.apply {
-            setTextColor(SECONDARY_TEXT)
+            setTextColor(adaptiveSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         }
         texts.addView(name)
@@ -546,8 +636,29 @@ class CallIslandView(context: Context, private val title: String) : LinearLayout
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // 采样当前页面背景色，使卡片背景自适应当前页面而非固定黑色
+        updateAdaptiveColors()
         IslandNotificationCards.addListener(listener)
         bind()
+    }
+
+    /**
+     * 从父 View 树采样背景色，更新卡片、文字和按钮的颜色。
+     * 原子岛展开后，其卡片应该与当前页面的色调融合而非突兀的黑色。
+     */
+    private fun updateAdaptiveColors() {
+        val sampled = sampleBackgroundColor(this)
+        adaptiveBgColor = (sampled and 0x00FFFFFF) or 0xCC000000.toInt()
+        adaptiveText = adaptiveTextColor(sampled)
+        adaptiveSecondary = adaptiveSecondaryText(sampled)
+        adaptiveNeutral = adaptiveNeutralButton(sampled)
+        // 应用背景
+        background = pill(adaptiveBgColor, context.dp(28f).toFloat())
+        // 更新文字颜色
+        name.setTextColor(adaptiveText)
+        subtitle.setTextColor(adaptiveSecondary)
+        chronometer.setTextColor(adaptiveSecondary)
+        avatar.background = circle(adaptiveNeutral)
     }
 
     override fun onDetachedFromWindow() {
@@ -570,7 +681,7 @@ class CallIslandView(context: Context, private val title: String) : LinearLayout
         } else {
             chronometer.stop()
             chronometer.visibility = GONE
-            subtitle.text = card.subtitle ?: "Вызов"
+            subtitle.text = card.subtitle ?: "来电"
             subtitle.visibility = VISIBLE
         }
         buttons.removeAllViews()
@@ -631,6 +742,9 @@ class OtpIslandView(context: Context, private val title: String) : LinearLayout(
     private val code = TextView(context)
     private val copyGlyph = CopyGlyphView(context)
     private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var adaptiveText = Color.WHITE
+    @Volatile private var adaptiveSecondary = SECONDARY_TEXT
+    @Volatile private var adaptiveNeutral = NEUTRAL_BUTTON
 
     init {
         orientation = HORIZONTAL
@@ -642,13 +756,13 @@ class OtpIslandView(context: Context, private val title: String) : LinearLayout(
 
         val texts = LinearLayout(context).apply { orientation = VERTICAL }
         appLabel.apply {
-            setTextColor(SECONDARY_TEXT)
+            setTextColor(adaptiveSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         code.apply {
-            setTextColor(Color.WHITE)
+            setTextColor(adaptiveText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = 0.12f
@@ -663,14 +777,33 @@ class OtpIslandView(context: Context, private val title: String) : LinearLayout(
         addView(texts, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(12f) })
 
         val copyButton = FrameLayout(context).apply {
-            background = circle(NEUTRAL_BUTTON)
+            background = circle(adaptiveNeutral)
             isClickable = true
-            contentDescription = "Копировать код"
+            contentDescription = "复制验证码"
             addView(copyGlyph, FrameLayout.LayoutParams(context.dp(22f), context.dp(22f), Gravity.CENTER))
             setOnClickListener { copy(it) }
         }
         addView(copyButton, LayoutParams(context.dp(48f), context.dp(48f)).apply { marginStart = context.dp(8f) })
         bind()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateAdaptiveColors()
+    }
+
+    private fun updateAdaptiveColors() {
+        val sampled = sampleBackgroundColor(this)
+        val bgColor = (sampled and 0x00FFFFFF) or 0xCC000000.toInt()
+        adaptiveText = adaptiveTextColor(sampled)
+        adaptiveSecondary = adaptiveSecondaryText(sampled)
+        adaptiveNeutral = adaptiveNeutralButton(sampled)
+        background = pill(bgColor, context.dp(28f).toFloat())
+        appLabel.setTextColor(adaptiveSecondary)
+        code.setTextColor(adaptiveText)
+        // 更新复制按钮背景
+        val copyBtn = (getChildAt(childCount - 1) as? FrameLayout)
+        copyBtn?.background = circle(adaptiveNeutral)
     }
 
     private fun bind() {
@@ -698,6 +831,8 @@ class MessageIslandView(context: Context, private val title: String) : LinearLay
     private val appLabel = TextView(context)
     private val sender = TextView(context)
     private val body = TextView(context)
+    @Volatile private var adaptiveText = Color.WHITE
+    @Volatile private var adaptiveSecondary = SECONDARY_TEXT
 
     init {
         orientation = HORIZONTAL
@@ -709,20 +844,20 @@ class MessageIslandView(context: Context, private val title: String) : LinearLay
 
         val texts = LinearLayout(context).apply { orientation = VERTICAL }
         appLabel.apply {
-            setTextColor(SECONDARY_TEXT)
+            setTextColor(adaptiveSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         sender.apply {
-            setTextColor(Color.WHITE)
+            setTextColor(adaptiveText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         body.apply {
-            setTextColor(SECONDARY_TEXT)
+            setTextColor(adaptiveSecondary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -737,6 +872,22 @@ class MessageIslandView(context: Context, private val title: String) : LinearLay
         }
         addView(texts, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = context.dp(12f) })
         bind()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateAdaptiveColors()
+    }
+
+    private fun updateAdaptiveColors() {
+        val sampled = sampleBackgroundColor(this)
+        val bgColor = (sampled and 0x00FFFFFF) or 0xCC000000.toInt()
+        adaptiveText = adaptiveTextColor(sampled)
+        adaptiveSecondary = adaptiveSecondaryText(sampled)
+        background = pill(bgColor, context.dp(28f).toFloat())
+        appLabel.setTextColor(adaptiveSecondary)
+        sender.setTextColor(adaptiveText)
+        body.setTextColor(adaptiveSecondary)
     }
 
     private fun bind() {

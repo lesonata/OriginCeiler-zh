@@ -159,11 +159,32 @@ class OriginIslandLiveUpdatesHook {
     }
 
     private fun hookExpandedContentRefresh(classLoader: ClassLoader) {
-        val type = Class.forName(DYNAMIC_CAPSULE_CLASS, false, classLoader)
-        val updateMethod = type.getDeclaredMethod("updateDataDisplay", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply {
-            isAccessible = true
-            deoptimize(this)
+        // 尝试多个可能的 DynamicCapsuleContainer 类名（不同 OriginOS 版本可能不同）
+        val type = runCatching { Class.forName(DYNAMIC_CAPSULE_CLASS, false, classLoader) }.getOrNull()
+            ?: runCatching { Class.forName("com.vivo.island.view.DynamicCapsuleContainer", false, classLoader) }.getOrNull()
+            ?: runCatching { Class.forName("com.vivo.systemuiplugin.superx.statusbar.DynamicCapsuleContainer", false, classLoader) }.getOrNull()
+            ?: run {
+                XposedBridge.log("OriginRootToolbox: DynamicCapsuleContainer class not found on ${android.os.Build.MODEL}")
+                return
+            }
+        // updateDataDisplay 方法名可能也因版本不同而变化，尝试多个候选
+        val updateMethod = runCatching {
+            type.getDeclaredMethod("updateDataDisplay", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+        }.getOrNull() ?: runCatching {
+            type.getDeclaredMethod("updateDataDisplay", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        }.getOrNull() ?: run {
+            // 动态查找：找到接收 (int, boolean) 参数的方法
+            type.declaredMethods.firstOrNull {
+                it.parameterTypes.size == 2 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+            }?.apply { isAccessible = true }
         }
+        if (updateMethod == null) {
+            XposedBridge.log("OriginRootToolbox: updateDataDisplay method not found on DynamicCapsuleContainer for ${android.os.Build.MODEL}")
+            return
+        }
+        deoptimize(updateMethod)
         XposedBridge.hookAllMethods(type, updateMethod.name, object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (!islandFeaturesEnabled() || param.args.firstOrNull() != 4) return
@@ -281,7 +302,14 @@ class OriginIslandLiveUpdatesHook {
     }
 
     private fun hookFlashlightContent(classLoader: ClassLoader) {
-        val contentType = Class.forName(CAPSULE_CONTENT_CLASS, false, classLoader)
+        // 尝试多个可能的 CapsuleContentView 类名
+        val contentType = runCatching { Class.forName(CAPSULE_CONTENT_CLASS, false, classLoader) }.getOrNull()
+            ?: runCatching { Class.forName("com.vivo.island.view.CapsuleContentView", false, classLoader) }.getOrNull()
+            ?: runCatching { Class.forName("com.vivo.systemuiplugin.superx.statusbar.CapsuleContentView", false, classLoader) }.getOrNull()
+            ?: run {
+                XposedBridge.log("OriginRootToolbox: CapsuleContentView class not found on ${android.os.Build.MODEL}")
+                return
+            }
         synchronized(hookedFlashlightContentClasses) {
             if (hookedFlashlightContentClasses.containsKey(contentType)) return
             hookedFlashlightContentClasses[contentType] = true
@@ -1045,7 +1073,7 @@ class OriginIslandLiveUpdatesHook {
         private const val DYNAMIC_CAPSULE_CLASS = "com.vivo.island.view.DynamicCapsuleContainer"
         private const val ISLAND_SERVICE_PROXY_CLASS = "com.vivo.systemuiplugin.systemui.islands.IslandServiceProxy"
         private const val CAPSULE_CONTENT_CLASS = "com.vivo.island.view.CapsuleContentView"
-        private const val FLASHLIGHT_TITLE = "Фонарик"
+        private const val FLASHLIGHT_TITLE = "手电筒"
         private const val FLASHLIGHT_NOTIFICATION_ID = 0x4f49
         private const val ACTION_FLASHLIGHT_OFF = "com.android.systemui.action.ORIGINCEILER_FLASHLIGHT_OFF"
         private const val LOCK_NOTIFICATION_ID = 0x4f4c

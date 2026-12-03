@@ -213,8 +213,8 @@ object KyantGlass {
         // What is behind the glass changes when the user switches app or wallpaper, not on a
         // 0.6 s timer — so the launcher refreshes every 1.2 s and the shade every 2 s, and both
         // only while nothing is moving.
-        KEY_DEBUG_DUMP to 0, KEY_SHORTCUT_SIZE to 60, KEY_CAPTURE_SCALE to 33, KEY_REFRESH_MS to 2000, KEY_HOME_REFRESH_MS to 1200,
-        KEY_LIGHT_STEP to 35, KEY_LIGHT_GAP_MS to 125,
+        KEY_DEBUG_DUMP to 0, KEY_SHORTCUT_SIZE to 60, KEY_CAPTURE_SCALE to 33, KEY_REFRESH_MS to 3000, KEY_HOME_REFRESH_MS to 1800,
+        KEY_LIGHT_STEP to 40, KEY_LIGHT_GAP_MS to 167,
     ) + CLEAR_PRESET
 
     /** Keys that describe the look (presets, export / import); surface switches stay out. */

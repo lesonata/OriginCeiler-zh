@@ -20,7 +20,7 @@ import kotlin.math.exp
  * The gravity sensor is only on while glass is being drawn (stops ~2 s after the last frame).
  */
 object KyantGlassLight {
-    private const val IDLE_STOP_MS = 2000L
+    private const val IDLE_STOP_MS = 3000L
     private const val ROLL_DEG = 110f
     private const val PITCH_DEG = 70f
     /** Rest pose time constant and output smoothing (s). */

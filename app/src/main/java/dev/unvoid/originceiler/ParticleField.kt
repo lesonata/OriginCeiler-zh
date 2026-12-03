@@ -39,7 +39,7 @@ import kotlin.random.Random
 internal fun ParticleField(
     shape: String,
     modifier: Modifier = Modifier,
-    count: Int = 700,
+    count: Int = 480,
     shapeCenterY: Float = 0.4f,
     shapeSize: Float = 0.62f,
     particleScale: Float = 1f
