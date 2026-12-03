@@ -33,9 +33,9 @@ object ClockGlass {
         val context = view.context
         KyantGlass.ensureConfig(context)
         listen()
-        val w = view.width.toFloat()
-        val h = view.height.toFloat()
-        if (w <= 0f || h <= 0f) {
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) {
             view.post { if (view in applied || view.isAttachedToWindow) apply(view, tint) }
             return
         }
@@ -44,6 +44,26 @@ object ClockGlass {
         val cfg = KyantGlass.config
         val dm = view.resources.displayMetrics
         val density = dm.density
+
+        // Everything the effect is built from, except the light angle. A tilt changes only that
+        // angle: same key means we can reuse the bound backdrop, matrix and effect instead of
+        // rebuilding a BitmapShader, a Matrix and a RenderEffect eight times a second.
+        val blurPx = cfg[KyantGlass.KEY_CLOCK_BLUR].coerceIn(0, 60) * density
+        val backdropNow = runCatching { ScreenBackdropSource.getLockBackdrop(context) }.getOrNull()
+            ?: runCatching { ScreenBackdropSource.getBackdrop(context) }.getOrNull()
+        val blurredNow = backdropNow?.takeIf { !it.isRecycled }?.let { blurred(it, blurPx) }
+        val where = IntArray(2)
+        view.getLocationOnScreen(where)
+        val key = appearanceKey(cfg, w, h, tint, blurredNow, where)
+        val boundEffect = effects[view]
+        // Without a backdrop the retry chain must keep running, so the fast path only applies
+        // once the wallpaper is actually bound (or the retries are used up).
+        val settled = blurredNow != null || (retries[view] ?: 0) >= 20
+        if (boundEffect != null && keys[view] == key && settled) {
+            shaders[view]?.setFloatUniform("lightAngle", KyantGlassLight.angle(context, cfg[KyantGlass.KEY_HIGHLIGHT_ANGLE]))
+            view.setRenderEffect(boundEffect)
+            return
+        }
         val hl = cfg[KyantGlass.KEY_CLOCK_HIGHLIGHT].coerceIn(0, 100) / 100f
         // The clock's own tint: strength, then a colour from hue / colourfulness / lightness.
         val tintAlpha = (cfg[KyantGlass.KEY_CLOCK_TINT].coerceIn(0, 100) * 2.55f).toInt()
@@ -75,16 +95,13 @@ object ClockGlass {
             shader.setFloatUniform("tintStrength", 0f)
         }
 
-        val backdrop = runCatching { ScreenBackdropSource.getLockBackdrop(context) }.getOrNull()
-            ?: runCatching { ScreenBackdropSource.getBackdrop(context) }.getOrNull()
-        val blurred = backdrop?.takeIf { !it.isRecycled }?.let { blurred(it, cfg[KyantGlass.KEY_CLOCK_BLUR].coerceIn(0, 60) * density) }
+        val blurred = blurredNow
         if (blurred != null) {
             retries.remove(view)
             val bitmapShader = BitmapShader(blurred, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             bitmapShader.setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
             val matrix = Matrix()
-            val loc = IntArray(2)
-            view.getLocationOnScreen(loc)
+            val loc = where
             matrix.postScale(dm.widthPixels.coerceAtLeast(1) / blurred.width.toFloat(), dm.heightPixels.coerceAtLeast(1) / blurred.height.toFloat())
             matrix.postTranslate(-loc[0].toFloat(), -loc[1].toFloat())
             // A scaled clock (the iOS lockscreen shrinks it under notifications): screen pixels
@@ -111,10 +128,58 @@ object ClockGlass {
                 view.postDelayed({ if (view in applied) apply(view, tints[view] ?: 0) }, 250L)
             }
         }
-        view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+        val effect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+        view.setRenderEffect(effect)
+        effects[view] = effect
+        keys[view] = key
+    }
+
+    /**
+     * Everything [apply] bakes into the effect except the light angle. Two calls with the same key
+     * differ only in tilt, so the backdrop shader, its matrix and the effect can be reused as is.
+     */
+    private fun appearanceKey(
+        cfg: KyantGlass.Config,
+        w: Int,
+        h: Int,
+        tint: Int,
+        blurred: android.graphics.Bitmap?,
+        loc: IntArray
+    ): Long {
+        var k = 1125899906842597L
+        fun mix(v: Long) { k = k * 31 + v }
+        mix(w.toLong()); mix(h.toLong()); mix(tint.toLong())
+        mix(System.identityHashCode(blurred).toLong())
+        mix(loc[0].toLong()); mix(loc[1].toLong())
+        for (key in APPEARANCE_KEYS) mix(cfg[key].toLong())
+        return k
     }
 
     private val tints = WeakHashMap<View, Int>()
+
+    /** The effect last bound to a view, reused while only the light moves. */
+    private val effects = WeakHashMap<View, RenderEffect>()
+
+    /** The [appearanceKey] that effect was built from. */
+    private val keys = WeakHashMap<View, Long>()
+
+    /** Settings that change what the effect draws; a tilt does not touch any of them. */
+    private val APPEARANCE_KEYS = listOf(
+        KyantGlass.KEY_CLOCK_EDGE,
+        KyantGlass.KEY_CLOCK_REFRACTION,
+        KyantGlass.KEY_DISPERSION,
+        KyantGlass.KEY_HIGHLIGHT_ANGLE,
+        KyantGlass.KEY_CLOCK_HIGHLIGHT,
+        KyantGlass.KEY_CLOCK_TINT,
+        KyantGlass.KEY_CLOCK_TINT_HUE,
+        KyantGlass.KEY_CLOCK_TINT_CHROMA,
+        KyantGlass.KEY_CLOCK_TINT_LIGHTNESS,
+        KyantGlass.KEY_MATERIAL,
+        KyantGlass.KEY_CLOCK_SATURATION,
+        KyantGlass.KEY_CLOCK_BRIGHTNESS,
+        KyantGlass.KEY_CLOCK_DIM,
+        KyantGlass.KEY_CLOCK_BLUR
+    )
 
     /** The wallpaper blurred by the glass Blur setting (a quarter size is plenty under blur). */
     private var blurSource: java.lang.ref.WeakReference<android.graphics.Bitmap>? = null
@@ -135,6 +200,9 @@ object ClockGlass {
     }
 
     fun clear(view: View) {
+        effects.remove(view)
+        keys.remove(view)
+        shaders.remove(view)
         if (!applied.remove(view)) return
         view.setRenderEffect(null)
     }

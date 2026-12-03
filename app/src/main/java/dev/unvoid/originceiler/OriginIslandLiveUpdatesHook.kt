@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.view.View
@@ -28,6 +29,12 @@ import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 class OriginIslandLiveUpdatesHook {
+    /** Switch values with the uptime they were read at; see [settingInt]. */
+    private val settingCache = HashMap<String, Pair<Long, Int>>()
+
+    /** Reflected getters, keyed by "class#method". */
+    private val methodCache = java.util.concurrent.ConcurrentHashMap<String, java.lang.reflect.Method>()
+
     fun install(classLoader: ClassLoader) {
         if (overseasHooked.compareAndSet(false, true)) runCatching(::hookOverseasGate).onFailure(XposedBridge::log)
         hookLockIslandVisibility()
@@ -226,16 +233,13 @@ class OriginIslandLiveUpdatesHook {
     /** 上岛开着，且用户没有把「隐藏横幅」关掉。 */
     private fun suppressBanner(): Boolean = messagesEnabled() && hideBannerEnabled()
 
-    private fun hideBannerEnabled(): Boolean {
-        val application = currentApplication() ?: return true
-        return Settings.Global.getInt(application.contentResolver, SETTING_HIDE_BANNER, 1) == 1
-    }
+    private fun hideBannerEnabled(): Boolean = settingInt(SETTING_HIDE_BANNER, 1) == 1
 
     /** [entry] 是 NotificationEntry（或 vivo 的同类包装），取它背后的 SBN 再按上岛规则判一次。 */
     private fun isIslandMessage(entry: Any?): Boolean {
         entry ?: return false
         val sbn = runCatching {
-            entry.javaClass.getMethod("getSbn").invoke(entry) as? StatusBarNotification
+            methodOf(entry.javaClass, "getSbn")?.invoke(entry) as? StatusBarNotification
         }.getOrNull() ?: return false
         return runCatching { IslandNotificationCards.isMessage(sbn.notification) }.getOrDefault(false)
     }
@@ -474,9 +478,9 @@ class OriginIslandLiveUpdatesHook {
 
     private fun isLockScreenBean(bean: Any): Boolean {
         if (!lockScreenStateEnabled() || !lockIslandActive.get()) return false
-        val sbn = runCatching { bean.javaClass.getMethod("getSbn").invoke(bean) as? StatusBarNotification }.getOrNull()
+        val sbn = runCatching { methodOf(bean.javaClass, "getSbn")?.invoke(bean) as? StatusBarNotification }.getOrNull()
         if (sbn != null) return sbn.id == LOCK_NOTIFICATION_ID && sbn.tag == "originceiler_lock_state"
-        val notificationId = runCatching { bean.javaClass.getMethod("getNotificationId").invoke(bean)?.toString() }.getOrNull()
+        val notificationId = runCatching { methodOf(bean.javaClass, "getNotificationId")?.invoke(bean)?.toString() }.getOrNull()
         return notificationId?.contains("originceiler_lock_state") == true
     }
 
@@ -982,9 +986,34 @@ class OriginIslandLiveUpdatesHook {
         return Settings.Global.getInt(application.contentResolver, SETTING_OTP, 0) == 1
     }
 
-    private fun messagesEnabled(): Boolean {
-        val application = currentApplication() ?: return false
-        return Settings.Global.getInt(application.contentResolver, SETTING_MESSAGES, 0) == 1
+    private fun messagesEnabled(): Boolean = settingInt(SETTING_MESSAGES, 0) == 1
+
+    /**
+     * Switches read on the notification path. Notifications arrive a few times a minute, but each
+     * read is a binder round trip to system_server, and a burst of group updates would repeat it
+     * for every child. One second of staleness is invisible: the switches are applied on the next
+     * notification anyway.
+     */
+    private fun settingInt(key: String, fallback: Int): Int {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(settingCache) {
+            settingCache[key]?.let { (at, value) -> if (now - at < 1000L) return value }
+        }
+        val application = currentApplication() ?: return fallback
+        val value = runCatching {
+            Settings.Global.getInt(application.contentResolver, key, fallback)
+        }.getOrDefault(fallback)
+        synchronized(settingCache) { settingCache[key] = now to value }
+        return value
+    }
+
+    /** Reflection lookups are per class, not per notification. */
+    private fun methodOf(type: Class<*>, name: String): java.lang.reflect.Method? {
+        val key = type.name + "#" + name
+        methodCache[key]?.let { return it }
+        val method = runCatching { type.getMethod(name) }.getOrNull() ?: return null
+        methodCache[key] = method
+        return method
     }
 
     private fun islandFeaturesEnabled(): Boolean =

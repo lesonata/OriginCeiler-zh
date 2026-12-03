@@ -2,7 +2,7 @@
 
 > 面向已 Root 的 vivo / iQOO 设备的 OriginOS 深度定制模块。本仓库是基于 [unvoiddd/OriginCeiler](https://github.com/unvoiddd/OriginCeiler) **1.3** 源码的社区简体中文修改版，不是原作者官方签名版本。
 
-**当前版本 1.4.2-zh**（versionCode 342） · OriginOS 5 / 6 · arm64-v8a · LSPosed 1.9.3+ · 需要 Root
+**当前版本 1.4.3-zh**（versionCode 343） · OriginOS 5 / 6 · arm64-v8a · LSPosed 1.9.3+ · 需要 Root
 
 OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的前提下，为 OriginOS 补上液态玻璃、iOS 风格图标与通知、状态栏重排、控制中心编辑、原子岛增强、系统更新工具等能力。所有功能都在应用内分模块开关，可逐项启用、随时恢复默认。
 
@@ -18,6 +18,7 @@ OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的�
 - [性能与耗电（本版改动）](#性能与耗电本版改动)
 - [使用环境](#使用环境)
 - [防砖与救砖](#防砖与救砖)
+- [机型兼容性](#机型兼容性)
 - [安装与首次配置](#安装与首次配置)
 - [功能介绍](#功能介绍)
 - [生效方式与常用操作](#生效方式与常用操作)
@@ -81,6 +82,9 @@ OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的�
 | 背景截图 | 桌面 600 ms 一次、通知栏 1.5 s 一次全屏捕获 + CPU 高斯模糊 | 桌面 1.2 s、通知栏 2 s，且只在画面静止时捕获；模糊缓冲区改为复用 |
 | 引导页粒子 | 760 个粒子 × 3 个圆，跑满 120 Hz | 上限 60 fps |
 | SystemUI 图标热路径（1.4.2） | 每次 `getDimension*` / `getDrawable` / `setVisibility` 都要反射找 Application、跨进程读 3 个开关、两次资源名查找（id 不是资源时还各抛一次异常），功能全关也照付 | 三个开关合成一个位掩码、每秒读一次；Application、资源名、模块 Context、drawable id 全部缓存 |
+| 时钟玻璃倾斜（1.4.3） | 陀螺仪每次更新都重建 `BitmapShader`、`Matrix`、`RenderEffect`，还调一次 `getLocationOnScreen()`，最多每秒 8 次 | 外观键不变时复用已绑定的 backdrop 与 effect，只更新光照角；换壁纸或改参数才重建 |
+| NowBar 布局（1.4.3） | `refresh()` 末尾无条件 `requestLayout()`，通知更新、电量变化都会触发整树 measure/layout | 先比布局签名（尺寸、布局模式、文字长度、图标数量），相同只 `invalidate()` |
+| 岛卡片图标（1.4.3） | 每条消息都 `getApplicationIcon()`，一次 binder + 资源加载 | 按包名缓存，装/卸/更新包时清空 |
 
 **仍然费电、属于功能本身代价的部分**：液态玻璃的实时模糊与折射着色器，每个玻璃面每帧都要算一遍。想省电就少开几项——优先级：通知与媒体卡片 → 控制中心磁贴 → 文件夹／停靠栏 → 锁屏时钟玻璃。原子岛的实时模糊同理。
 
@@ -156,6 +160,28 @@ OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的�
 
 ---
 
+## 机型兼容性
+
+模块没有机型白名单，装在任意 vivo / iQOO 上都会加载；能不能出效果取决于三件事：**OriginOS 大版本**、**SystemUI 与桌面的内部类名**、**CPU 架构**（只提供 arm64-v8a）。
+
+| 功能类型 | 换机型后的表现 | 排查方式 |
+| --- | --- | --- |
+| 改 prefs / 发命令（网格、OTA、虚假版本） | 最稳，键名对不上就写不进 | `grid_apply.log` 里的 `keys:` 行 |
+| 按资源名替换（状态栏图标、电池） | 资源名不匹配则静默跳过，不报错 | 看图标是否变化 |
+| 按类名挂钩（横幅、岛、玻璃、状态栏布局） | 类名变了就「没效果」，一般不崩 | logcat 里的 `compat` 行 |
+
+### 自检
+
+**设置 → 诊断 → 导出兼容性报告**，会把下面这些写到 `/sdcard/Download/originceiler-compat.txt`：
+
+```
+model / device / originos / build / android / sdk / abi
+OriginRootToolbox: launcher compat env=true methods=3/5[y1, Ja, J9] b4.g=true o7.h=false cell=true
+OriginRootToolbox: statusbar compat 4/5 on PD2xxx (SDK 36), missing [VivoHorBatteryIconView]
+```
+
+`methods=3/5` 表示五个混淆方法只找到三个 —— 这台机器的桌面用别的名字，网格类功能需要按实际名字补一条兼容分支。把这份文件发到 Issues，比描述「改了没反应」有用得多。
+
 ## 安装与首次配置
 
 ### 安装步骤
@@ -171,7 +197,7 @@ OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的�
     - 按需：其余见[作用域表](#lsposed-作用域)，只勾你实际要用的功能
 6. **软重启**：LSPosed 首页右上角菜单 → 软重启；或模块内 **设置 → 作用域 → `Android System` → 重启**；或终端 `su -c setprop ctl.restart zygote`。约 15–30 秒回到锁屏。
 7. **解锁一次**：软重启后指纹/人脸会暂时失效，输一次 PIN 或图案即可恢复，这是正常现象。
-8. **确认生效**：打开模块，主页状态卡应显示「模块已激活」，设置 → 关于 的版本应为 `1.4.2-zh (342)`。
+8. **确认生效**：打开模块，主页状态卡应显示「模块已激活」，设置 → 关于 的版本应为 `1.4.3-zh (343)`。
 9. **逐项配置**：每改完一批点右上角的 **圆形对勾** 落盘，确认无异常再继续下一批。
 
 ### 为什么必须软重启
@@ -518,14 +544,14 @@ OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的�
 
 | 项目 | 值 |
 | --- | --- |
-| 版本名称 | 1.4.2-zh |
-| versionCode | 342 |
+| 版本名称 | 1.4.3-zh |
+| versionCode | 343 |
 | 包名 | `dev.unvoid.originceiler` |
 | 架构 | arm64-v8a |
 | 最低系统（APK 声明） | Android 8.1（API 27） |
 | targetSdk | 36 |
 | APK 大小 | 178,457,779 字节（约 170 MB） |
-| APK SHA-256 | `51654e4e51ddd7bad2103514d142492cdbe7a7c4217659037d33c743bc7ab197` |
+| APK SHA-256 | `ec86d335843189ef3c50a48b5cb6b769a57be43ecb31438a8c6407c7a8f05704` |
 | 签名证书 SHA-256 | `29e068b7cdbe11c494aadf45b4027ae179318bba9bd2a9542fae099b347510bf` |
 
 ### 签名说明
@@ -541,7 +567,8 @@ OriginCeiler 通过 LSPosed 挂钩系统进程，在不刷机、不换桌面的�
 
 | 版本 | 日期 | 主要变化 |
 | --- | --- | --- |
-| **1.4.2-zh** | 2026-12-03 | 「隐藏系统横幅」改为可手动开关，并补上新版 SystemUI 的 `notification.headsup.HeadsUpManager` 类名；修好「改网格后回到桌面但网格没变」（超时但桌面进程存活不再回滚）；增强状态栏图标按原槽位内缩、不再互相重叠；SystemUI 图标热路径去掉反射与跨进程读设置，降低发热 |
+| **1.4.3-zh** | 2026-12-03 | 时钟玻璃倾斜时复用已绑定的 backdrop 与 effect，不再每秒重建八次；NowBar 用布局签名去重，状态没变不重排；岛卡片图标、设置与反射按类缓存；桌面网格改为合并写入，保留机型自己的 prefs 键；新增 hook 自检日志与「诊断 → 导出兼容性报告」 |
+| 1.4.2-zh | 2026-12-03 | 「隐藏系统横幅」改为可手动开关，并补上新版 SystemUI 的 `notification.headsup.HeadsUpManager` 类名；修好「改网格后回到桌面但网格没变」（超时但桌面进程存活不再回滚）；增强状态栏图标按原槽位内缩、不再互相重叠；SystemUI 图标热路径去掉反射与跨进程读设置，降低发热 |
 | 1.4.1-zh | 2026-12-03 | 改网格失败自动回滚并保证能回桌面；消息上岛时抑制重复横幅（初版，类名未命中 Android 14+ 新布局） |
 | 1.4.0-zh | 2026-12-03 | 新增消息上岛、验证码上岛、来电卡片；22 处「杀 SystemUI 重读配置」统一改为带兜底的重启；诊断页新增「重启系统界面」 |
 | 1.3.4-zh | 2026-11-24 | 右上角“应用当前设置”大胶囊改为 44 dp 圆形对勾；版本号 317；延续 1.3.3 的图标即时重绘、设置写入优化、Root 超时保护与 LSPosed 稳定性修复 |

@@ -62,6 +62,25 @@ class RootThemeInstaller(private val context: Context) {
     }
 
     /** 桌面/SystemUI 卡在半截时的应急：重启插件与 SystemUI，再把前台切回桌面。 */
+    /**
+     * 导出兼容性自检：机型、OriginOS 版本，加上各 hook 在 logcat 里打出的命中情况。
+     * 换机型排查时，这一份文件比描述十句话都准。
+     */
+    fun exportCompatReport(): RootResult = execute(
+        "mkdir -p /sdcard/Download; " +
+            "{ echo '# OriginCeiler compat report'; " +
+            "echo model=$(getprop ro.product.model); " +
+            "echo device=$(getprop ro.product.device); " +
+            "echo originos=$(getprop ro.vivo.os.version); " +
+            "echo build=$(getprop ro.vivo.os.build.display.id); " +
+            "echo android=$(getprop ro.build.version.release) sdk=$(getprop ro.build.version.sdk); " +
+            "echo abi=$(getprop ro.product.cpu.abi); " +
+            "echo; " +
+            "logcat -d -v brief 2>/dev/null | grep -E 'OriginRootToolbox' | tail -n 300; " +
+            "} > /sdcard/Download/originceiler-compat.txt; " +
+            "echo /sdcard/Download/originceiler-compat.txt"
+    )
+
     fun recoverSystemUi(): RootResult = execute(
         "am force-stop com.vivo.systemuiplugin; $RESTART_SYSTEMUI; sleep 1; $GO_HOME"
     )
@@ -105,6 +124,55 @@ class RootThemeInstaller(private val context: Context) {
      *
      * 返回的 message 是脚本打的标记：`OK` 成功，`ROLLBACK` 已回滚。
      */
+    /**
+     * 把网格写进桌面自己的 prefs。
+     *
+     * 不能整份覆盖：不同机型的键名不一样（`oldCountX/Y`、`newCountX/Y`、
+     * `launcher_newCountX_2` 各代混用），而整份写掉还会顺手删除文件夹、热座这些
+     * 我们不管的布局状态 —— 表现就是「网格没变，别的东西还乱了」。所以只改已存在的键，
+     * 缺的补在 `</map>` 前，其余原样保留。
+     *
+     * [cols]、[rows] 是 Kotlin 侧的变量名，直接拼进脚本。
+     */
+    private fun gridPrefsShell(cols: String, rows: String): String = """
+            LAYOUT=${'$'}LAUNCHER_PREFS/com.bbk.launcher2.layout.xml
+            L3=${'$'}LAUNCHER_PREFS/com.android.launcher3.prefs.xml
+            merge_int() {
+                f=${'$'}1; k=${'$'}2; v=${'$'}3
+                if [ ! -f "${'$'}f" ]; then
+                    printf "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n    <int name=\"%s\" value=\"%s\" />\n</map>\n" "${'$'}k" "${'$'}v" > "${'$'}f"
+                elif grep -q "name=\"${'$'}k\"" "${'$'}f"; then
+                    sed -i "s|name=\"${'$'}k\" value=\"[^\"]*\"|name=\"${'$'}k\" value=\"${'$'}v\"|" "${'$'}f"
+                else
+                    grep -v '</map>' "${'$'}f" > "${'$'}f.tmp"
+                    printf '    <int name="%s" value="%s" />\n</map>\n' "${'$'}k" "${'$'}v" >> "${'$'}f.tmp"
+                    mv "${'$'}f.tmp" "${'$'}f"
+                fi
+            }
+            merge_str() {
+                f=${'$'}1; k=${'$'}2; v=${'$'}3
+                if [ ! -f "${'$'}f" ]; then
+                    printf "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n    <string name=\"%s\">%s</string>\n</map>\n" "${'$'}k" "${'$'}v" > "${'$'}f"
+                elif grep -q "name=\"${'$'}k\"" "${'$'}f"; then
+                    sed -i "s|name=\"${'$'}k\">[^<]*<|name=\"${'$'}k\">${'$'}v<|" "${'$'}f"
+                else
+                    grep -v '</map>' "${'$'}f" > "${'$'}f.tmp"
+                    printf '    <string name="%s">%s</string>\n</map>\n' "${'$'}k" "${'$'}v" >> "${'$'}f.tmp"
+                    mv "${'$'}f.tmp" "${'$'}f"
+                fi
+            }
+            merge_int ${'$'}LAYOUT oldCountX $cols
+            merge_int ${'$'}LAYOUT oldCountY $rows
+            merge_int ${'$'}LAYOUT newCountX $cols
+            merge_int ${'$'}LAYOUT newCountY $rows
+            merge_int ${'$'}LAYOUT launcher_newCountX_2 $cols
+            merge_int ${'$'}LAYOUT launcher_newCountY_2 $rows
+            merge_int ${'$'}LAYOUT launcher_newCountX_drawer_2 $cols
+            merge_int ${'$'}LAYOUT launcher_newCountY_drawer_2 $rows
+            merge_str ${'$'}L3 idp_grid_name ${cols}_by_$rows
+            echo "keys: ${'$'}(grep -o 'name="[A-Za-z0-9_]*"' ${'$'}LAYOUT 2>/dev/null | sort -u | tr '\n' ' ')" >> $GRID_LOG
+    """
+
     fun applyLauncherGrid(cols: Int, rows: Int): RootResult {
         val safeCols = cols.coerceAtLeast(1)
         val safeRows = rows.coerceAtLeast(1)
@@ -121,26 +189,8 @@ class RootThemeInstaller(private val context: Context) {
                 "settings put global ${LauncherGridHook.SETTING_ORIGINAL_ROWS} $curRows; "
         } else ""
 
-        val layoutXml = """
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map>
-    <int name="oldCountY" value="$safeRows" />
-    <int name="newCountY" value="$safeRows" />
-    <int name="launcher_newCountX_2" value="$safeCols" />
-    <int name="oldCountX" value="$safeCols" />
-    <int name="newCountX" value="$safeCols" />
-    <int name="launcher_newCountY_2" value="$safeRows" />
-    <int name="launcher_newCountY_drawer_2" value="$safeRows" />
-    <int name="launcher_newCountX_drawer_2" value="$safeCols" />
-</map>
-""".trimIndent()
 
-        val launcher3Xml = """
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map>
-    <string name="idp_grid_name">${safeCols}_by_${safeRows}</string>
-</map>
-""".trimIndent()
+        val gridMerge = gridPrefsShell("safeCols", "safeRows")
 
         val script = """
             echo "apply ${safeCols}x${safeRows}" >> $GRID_LOG
@@ -156,12 +206,7 @@ class RootThemeInstaller(private val context: Context) {
             cp -f $LAUNCHER_PREFS/com.android.launcher3.prefs.xml $GRID_BACKUP/launcher3.xml 2>/dev/null || true
             rm -f $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml.bak $LAUNCHER_PREFS/com.android.launcher3.prefs.xml.bak
             LAUNCHER_OWNER=${'$'}(stat -c '%u:%g' /data/user_de/0/com.bbk.launcher2 2>/dev/null || echo "10093:10093")
-            cat << 'EOF' > $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml
-$layoutXml
-EOF
-            cat << 'EOF' > $LAUNCHER_PREFS/com.android.launcher3.prefs.xml
-$launcher3Xml
-EOF
+$gridMerge
             chown ${'$'}LAUNCHER_OWNER $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
             chmod 660 $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
             restorecon -RF $LAUNCHER_PREFS 2>/dev/null || true
@@ -209,26 +254,8 @@ EOF
         val prevCols = Settings.Global.getInt(cr, LauncherGridHook.SETTING_GRID_COLUMNS, origCols).coerceAtLeast(1)
         val prevRows = Settings.Global.getInt(cr, LauncherGridHook.SETTING_GRID_ROWS, origRows).coerceAtLeast(1)
 
-        val layoutXml = """
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map>
-    <int name="oldCountY" value="$origRows" />
-    <int name="newCountY" value="$origRows" />
-    <int name="launcher_newCountX_2" value="$origCols" />
-    <int name="oldCountX" value="$origCols" />
-    <int name="newCountX" value="$origCols" />
-    <int name="launcher_newCountY_2" value="$origRows" />
-    <int name="launcher_newCountY_drawer_2" value="$origRows" />
-    <int name="launcher_newCountX_drawer_2" value="$origCols" />
-</map>
-""".trimIndent()
 
-        val launcher3Xml = """
-<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map>
-    <string name="idp_grid_name">${origCols}_by_${origRows}</string>
-</map>
-""".trimIndent()
+        val gridMerge = gridPrefsShell("origCols", "origRows")
 
         val script = """
             echo "reset to ${origCols}x${origRows}" >> $GRID_LOG
@@ -243,12 +270,7 @@ EOF
             cp -f $LAUNCHER_PREFS/com.android.launcher3.prefs.xml $GRID_BACKUP/launcher3.xml 2>/dev/null || true
             rm -f $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml.bak $LAUNCHER_PREFS/com.android.launcher3.prefs.xml.bak
             LAUNCHER_OWNER=${'$'}(stat -c '%u:%g' /data/user_de/0/com.bbk.launcher2 2>/dev/null || echo "10093:10093")
-            cat << 'EOF' > $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml
-$layoutXml
-EOF
-            cat << 'EOF' > $LAUNCHER_PREFS/com.android.launcher3.prefs.xml
-$launcher3Xml
-EOF
+$gridMerge
             chown ${'$'}LAUNCHER_OWNER $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
             chmod 660 $LAUNCHER_PREFS/com.bbk.launcher2.layout.xml $LAUNCHER_PREFS/com.android.launcher3.prefs.xml 2>/dev/null || true
             restorecon -RF $LAUNCHER_PREFS 2>/dev/null || true

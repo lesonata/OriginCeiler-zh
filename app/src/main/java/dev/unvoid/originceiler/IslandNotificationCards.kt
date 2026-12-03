@@ -4,9 +4,12 @@ import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
@@ -43,6 +46,43 @@ import kotlin.math.roundToInt
 object IslandNotificationCards {
     /** Zero-width marker that makes our synthetic island titles recognisable inside vivo's stock expanded view. */
     const val MARKER = "​‌"
+
+    /**
+     * App icons for the cards. Each card used to ask PackageManager again on every bind — a binder
+     * call plus a resource load per message. One lookup per package is enough; installing, removing
+     * or updating a package (icon packs included) drops the whole cache.
+     */
+    private val appIcons = android.util.LruCache<String, Drawable>(32)
+    private val watchingPackages = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun appIcon(context: Context, packageName: String): Drawable? {
+        appIcons.get(packageName)?.let { return it }
+        val icon = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull() ?: return null
+        watchPackages(context)
+        return icon.also { appIcons.put(packageName, it) }
+    }
+
+    private fun watchPackages(context: Context) {
+        if (!watchingPackages.compareAndSet(false, true)) return
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addDataScheme("package")
+            }
+            (context.applicationContext ?: context).registerReceiver(
+                object : BroadcastReceiver() {
+                    override fun onReceive(receiverContext: Context?, intent: Intent?) {
+                        appIcons.evictAll()
+                    }
+                },
+                filter,
+                Context.RECEIVER_NOT_EXPORTED
+            )
+        }
+    }
 
     enum class ActionKind { ANSWER, DECLINE, OTHER }
 
@@ -520,7 +560,7 @@ class CallIslandView(context: Context, private val title: String) : LinearLayout
         val card = IslandNotificationCards.get(title) as? IslandNotificationCards.CallCard ?: return
         name.text = card.name
         val avatarDrawable = card.avatar?.let { runCatching { it.loadDrawable(context) }.getOrNull() }
-            ?: runCatching { context.packageManager.getApplicationIcon(card.packageName) }.getOrNull()
+            ?: IslandNotificationCards.appIcon(context, card.packageName)
         avatar.setImageDrawable(avatarDrawable)
         if (card.chronometerBase != null) {
             chronometer.base = card.chronometerBase
@@ -637,7 +677,7 @@ class OtpIslandView(context: Context, private val title: String) : LinearLayout(
         val card = IslandNotificationCards.get(title) as? IslandNotificationCards.OtpCard ?: return
         appLabel.text = card.appLabel
         code.text = card.code
-        appIcon.setImageDrawable(runCatching { context.packageManager.getApplicationIcon(card.packageName) }.getOrNull())
+        appIcon.setImageDrawable(IslandNotificationCards.appIcon(context, card.packageName))
     }
 
     private fun copy(view: View) {
@@ -704,7 +744,7 @@ class MessageIslandView(context: Context, private val title: String) : LinearLay
         appLabel.text = card.appLabel
         sender.text = card.sender
         body.text = card.text
-        appIcon.setImageDrawable(runCatching { context.packageManager.getApplicationIcon(card.packageName) }.getOrNull())
+        appIcon.setImageDrawable(IslandNotificationCards.appIcon(context, card.packageName))
     }
 }
 

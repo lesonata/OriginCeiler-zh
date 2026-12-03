@@ -289,6 +289,21 @@ class StatusBarIconScaleHook {
                 }
             }
         })
+
+        // 换机型排查用：这台机器的 SystemUI 里，我们替换尺寸的那几个类是否存在。
+        val probe = listOf(
+            "com.android.systemui.statusbar.phone.StatusIconContainer",
+            "com.vivo.systemui.battery.VivoHorBatteryIconView",
+            "com.android.systemui.battery.BatteryMeterView",
+            "com.vivo.systemui.battery.VivoBatteryMeterView",
+            "com.android.systemui.statusbar.policy.Clock"
+        )
+        val missing = probe.filter { runCatching { Class.forName(it, false, classLoader) }.isFailure }
+        XposedBridge.log(
+            "OriginRootToolbox: statusbar compat ${probe.size - missing.size}/${probe.size} on " +
+                "${android.os.Build.MODEL} (SDK ${android.os.Build.VERSION.SDK_INT})" +
+                if (missing.isEmpty()) "" else ", missing ${missing.map { it.substringAfterLast('.') }}"
+        )
     }
 
     private fun ensureObserver(context: Context) {

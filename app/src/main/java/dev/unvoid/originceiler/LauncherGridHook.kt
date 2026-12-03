@@ -32,7 +32,25 @@ class LauncherGridHook {
             .onFailure { XposedBridge.log("OriginRootToolbox: LauncherGridHook folder hook failed: $it") }
         runCatching { hookLayoutPrefs(classLoader) }
             .onFailure { XposedBridge.log("OriginRootToolbox: LauncherGridHook o7.h hook failed: $it") }
-        XposedBridge.log("OriginRootToolbox: LauncherGridHook installed")
+        XposedBridge.log("OriginRootToolbox: LauncherGridHook installed on ${android.os.Build.MODEL} (SDK ${android.os.Build.VERSION.SDK_INT})")
+        XposedBridge.log("OriginRootToolbox: launcher compat ${compatSummary(classLoader)}")
+    }
+
+    /**
+     * 换机型时最有用的那一行：这台机器的桌面里，我们依赖的类和方法到底在不在。
+     * 混淆名（y1/Ja/J9/b4.g/o7.h）每一代都可能变，变了就是「改了没反应」而不是报错。
+     */
+    private fun compatSummary(classLoader: ClassLoader): String {
+        val env = runCatching {
+            Class.forName("com.bbk.launcher2.environment.LauncherEnvironmentManagerMain", false, classLoader)
+        }.getOrNull()
+        val names = env?.declaredMethods?.map { it.name }?.toSet().orEmpty()
+        val wanted = listOf("y1", "Ja", "J9", "S8", "Z7")
+        val present = wanted.filter { it in names }
+        val utils = runCatching { Class.forName("b4.g", false, classLoader) }.getOrNull() != null
+        val prefs = runCatching { Class.forName("o7.h", false, classLoader) }.getOrNull() != null
+        val cell = runCatching { Class.forName("com.bbk.launcher2.ui.CellLayout", false, classLoader) }.getOrNull() != null
+        return "env=${env != null} methods=${present.size}/${wanted.size}$present b4.g=$utils o7.h=$prefs cell=$cell"
     }
 
     private fun hookEnvironment(classLoader: ClassLoader) {

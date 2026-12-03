@@ -134,6 +134,9 @@ object NowBarHook {
 
     private var keyguardRef = WeakReference<View>(null)
     private var hostRef = WeakReference<NowBarHost>(null)
+
+    /** The [layoutSignature] of the last layout pass we asked for. */
+    private var layoutSignature = 0L
     private var musicManagerRef = WeakReference<Any>(null)
     private var stateControllerRef = WeakReference<Any>(null)
     private var listenerRef = WeakReference<NotificationListenerService>(null)
@@ -649,7 +652,49 @@ object NowBarHook {
             setWanted(statusOn() && !content.empty)
         }
         applyVivoBottom()
-        host.requestLayout()
+        // Only ask for a layout pass when something that affects measuring changed. Text updates
+        // (a new title, a new count) that keep the same sizes no longer relayout the keyguard.
+        val signature = layoutSignature(host, scale, color, glass, hidden)
+        if (signature != layoutSignature) {
+            layoutSignature = signature
+            host.requestLayout()
+        }
+    }
+
+    /** Everything a layout pass depends on: sizes, layout mode, offsets and the lengths drawn. */
+    private fun layoutSignature(host: NowBarHost, scale: Float, color: Int, glass: Boolean, hidden: Boolean): Long {
+        var k = 1125899906842597L
+        fun mix(v: Long) { k = k * 31 + v }
+        mix(if (hidden) 1L else 0L)
+        mix(host.capsuleLayout.toLong())
+        mix(host.bottomOffsetPx.toLong())
+        mix(scale.toBits().toLong())
+        mix(color.toLong())
+        mix(if (glass) 1L else 0L)
+        host.music.run {
+            mix(sizeScale.toBits().toLong())
+            mix(widthScale.toBits().toLong())
+            mix(if (showArtist) 1L else 0L)
+            mix(coverScale.toBits().toLong())
+            mix(playScale.toBits().toLong())
+            mix(coverShape.toLong())
+            mix(coverCorner.toLong())
+        }
+        host.status.run {
+            mix(sizeScale.toBits().toLong())
+            mix(widthScale.toBits().toLong())
+        }
+        mix((track?.title?.length ?: 0).toLong())
+        mix((track?.artist?.length ?: 0).toLong())
+        mix(if (track?.playing == true) 1L else 0L)
+        mix(notifications.count.toLong())
+        mix(notifications.packages.size.toLong())
+        mix(if (zen) 1L else 0L)
+        mix(if (charging) 1L else 0L)
+        mix(level.toLong())
+        mix(rowsFold.toBits().toLong())
+        mix(mediaFold.toBits().toLong())
+        return k
     }
 
     /** HyperLight uz0.y with its default "+n通知": "+3 notifications". */

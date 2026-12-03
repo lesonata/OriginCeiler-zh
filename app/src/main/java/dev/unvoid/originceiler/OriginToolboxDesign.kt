@@ -1792,6 +1792,7 @@ private fun ScopeScreen(scope: AppScope, state: UiState, model: MainViewModel, o
                                 )
                             }
                             add { GroupActionRow("Restart the system UI", model::recoverSystemUi) }
+                            add { GroupActionRow("Export compatibility report", model::exportCompatReport) }
                         })
                     }
                 }

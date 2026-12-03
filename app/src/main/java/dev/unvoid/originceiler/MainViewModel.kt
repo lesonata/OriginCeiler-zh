@@ -970,6 +970,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportCompatReport() {
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(applying = true, status = "Exporting the compatibility report…", success = null)
+            val result = withContext(Dispatchers.IO) { installer.exportCompatReport() }
+            mutableState.value = mutableState.value.copy(
+                applying = false,
+                status = if (result.success) result.message else "Unable to export the report",
+                success = result.success
+            )
+        }
+    }
+
     fun recoverSystemUi() {
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(applying = true, status = "Restarting the system UI…", success = null)
