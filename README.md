@@ -647,6 +647,8 @@ gradle :app:assembleRelease
 
 ## 致谢与声明
 
+> **重要提示**：软重启后建议等待 **30 秒左右**，等待系统加载完全后再验证功能是否生效。
+
 本项目建立在以下开源工作之上：
 
 - [unvoiddd/OriginCeiler](https://github.com/unvoiddd/OriginCeiler)：上游 1.3 源码与整体架构
