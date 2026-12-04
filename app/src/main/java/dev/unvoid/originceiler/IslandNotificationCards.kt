@@ -519,9 +519,8 @@ private fun sampleBackgroundColor(view: View): Int {
                 val resId = field.getInt(v)
                 if (resId != 0) {
                     val td = android.util.TypedValue()
-                    if (v.context.resources.getValue(resId, td, true) && td.type == android.util.TypedValue.TYPE_INT_COLOR_ARGB8) {
-                        td.data
-                    } else 0
+                    v.context.resources.getValue(resId, td, true)
+                    if (td.type == android.util.TypedValue.TYPE_INT_COLOR_ARGB8) td.data else 0
                 } else 0
             }.getOrDefault(0)
             if (bgColor != 0 && android.graphics.Color.alpha(bgColor) > 0) return bgColor

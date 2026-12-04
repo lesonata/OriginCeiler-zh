@@ -423,35 +423,77 @@ class LauncherIconSettingsHook {
             Settings.System.putInt(resolver, "key_icon_color_follow_system", themed)
             Settings.System.putString(resolver, "key_system_color_change", (System.currentTimeMillis() / 1000).toString())
         }.onFailure { XposedBridge.log("OriginRootToolbox: icon settings flag sync failed: $it") }
-        if (clearThemeIcons) runCatching { File("/data/bbkcore/theme/icons").deleteRecursively() }
+        // 增强的图标缓存清理
+        if (clearThemeIcons) {
+            runCatching {
+                // 清理主题图标目录
+                File("/data/bbkcore/theme/icons").deleteRecursively()
+                // 清理 Launcher 图标缓存目录
+                context.cacheDir?.let { cacheDir ->
+                    File(cacheDir, "icon_cache").deleteRecursively()
+                    File(cacheDir, "app_icons").deleteRecursively()
+                }
+                // 触发 icon DB 重建
+                context.contentResolver.notifyChange(
+                    android.net.Uri.parse("content://com.bbk.launcher2.settings/favorites"),
+                    null
+                )
+            }.onFailure { XposedBridge.log("OriginRootToolbox: icon cache clear failed: $it") }
+        }
         // Workspace icons are stored as bitmaps in launcher.db; this flag makes the next start
         // re-render all of them instead of reusing the stored ones.
         context.getSharedPreferences(LAUNCHER_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("icon_in_db_dirty", true)
-            .commit()
+            .putLong("icon_cache_clear_time", System.currentTimeMillis()) // 强制时间戳变化确保缓存失效
+            .commit() // 使用 commit() 确保同步写入
 
         val options = if (Build.VERSION.SDK_INT >= 34) {
             ActivityOptions.makeBasic()
                 .setPendingIntentCreatorBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
                 .toBundle()
         } else null
+        
+        // 使用时间戳作为 requestCode 确保 PendingIntent 唯一性
+        val requestCode = (System.currentTimeMillis() and 0xFFFF).toInt()
+        val reopenIntent = Intent().setClassName(LAUNCHER, ACTIVITY_CLASS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val reopen = PendingIntent.getActivity(
             context,
-            0,
-            Intent().setClassName(LAUNCHER, ACTIVITY_CLASS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            requestCode,
+            reopenIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             options
         )
+        
         // Exact alarms need SCHEDULE_EXACT_ALARM, which the launcher lacks; a short window does not.
         val armed = runCatching {
             context.getSystemService(AlarmManager::class.java)
                 ?.setWindow(AlarmManager.RTC, System.currentTimeMillis() + 400, 300, reopen) != null
+        }.onFailure { e ->
+            XposedBridge.log("OriginRootToolbox: AlarmManager.setWindow failed: $e")
         }.getOrDefault(false)
+        
         if (!armed) {
-            // 挂不上闹钟就别杀进程：桌面死了没人拉回来就是黑屏，比"设置没立刻生效"严重得多。
-            XposedBridge.log("OriginRootToolbox: reopen alarm failed, skip launcher restart")
-            return
+            // AlarmManager 失败，尝试 Handler fallback
+            XposedBridge.log("OriginRootToolbox: AlarmManager failed, trying Handler fallback")
+            val fallbackSucceeded = runCatching {
+                handler.postDelayed({
+                    runCatching {
+                        context.startActivity(reopenIntent)
+                    }.onFailure { e ->
+                        XposedBridge.log("OriginRootToolbox: Handler fallback startActivity failed: $e")
+                    }
+                }, 500L)
+                true
+            }.onFailure { e ->
+                XposedBridge.log("OriginRootToolbox: Handler.postDelayed failed: $e")
+            }.getOrDefault(false)
+            
+            if (!fallbackSucceeded) {
+                // 闹钟和 fallback 都失败，不要杀死进程以避免黑屏
+                XposedBridge.log("OriginRootToolbox: both alarm and fallback failed, skip launcher restart to avoid black screen")
+                return
+            }
         }
         Process.killProcess(Process.myPid())
     }

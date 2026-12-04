@@ -11,7 +11,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.provider.Settings
 import android.view.View
 import android.widget.ImageView
 import de.robv.android.xposed.XC_MethodHook
@@ -275,7 +274,9 @@ class MaterialOriginOsHook {
             override fun afterHookedMethod(param: MethodHookParam) {
                 val resources = param.thisObject as? Resources ?: return
                 val id = param.args.firstOrNull() as? Int ?: return
-                val targetDp = targetDp(resources, id) ?: return
+                
+                // 使用隔离机制获取目标 dp，返回 null 时不修改资源
+                val targetDp = targetDpIsolated(resources, id) ?: return
                 param.result = result(targetDp * resources.displayMetrics.density)
             }
         })
@@ -328,29 +329,112 @@ class MaterialOriginOsHook {
         }
     }
 
-    /** 三个开关合成一个位掩码，一秒读一次；见 [cachedFlags] 的说明。 */
+    /**
+     * 带资源隔离的尺寸查询方法。
+     * 不同功能的资源修改相互独立，防止开关状态变化时产生干扰。
+     */
+    private fun targetDpIsolated(resources: Resources, id: Int): Float? {
+        val entryName = systemUiEntryName(resources, id) ?: return null
+        
+        // 通知相关资源：仅当 enabled() 为 true 时修改
+        if (entryName in notificationResources) {
+            return if (enabled()) notificationDp(entryName) else null
+        }
+        
+        // 音量面板资源：仅当 volumeEnabled() 为 true 时修改，且不影响其他资源
+        if (entryName.startsWith("volume_")) {
+            return if (volumeEnabled()) volumeDp(resources, entryName) else null
+        }
+        
+        // 状态栏资源：仅当 statusBarEnabled() 为 true 时修改
+        if (entryName in statusBarResources) {
+            return if (statusBarEnabled()) statusBarDp(entryName) else null
+        }
+        
+        return null
+    }
+
+    /**
+     * 返回通知相关资源的目标 dp 值。
+     */
+    private fun notificationDp(entryName: String): Float? {
+        return when (entryName) {
+            "notification_side_paddings" -> 32f
+            "notification_corner_radius" -> 18f
+            else -> null
+        }
+    }
+
+    /**
+     * 返回音量面板相关资源的目标 dp 值。
+     */
+    private fun volumeDp(resources: Resources, entryName: String): Float? {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return when (entryName) {
+            "volume_dialog_slider_height" -> if (landscape) 240f else 260f
+            "volume_row_slider_height" -> if (landscape) 240f else 260f
+            "volume_dialog_slider_width" -> 48f
+            "volume_dialog_slider_width_legacy" -> 38f
+            "volume_dialog_track_width" -> 38f
+            "volume_dialog_width" -> 48f
+            "volume_dialog_panel_width" -> 48f
+            "volume_dialog_panel_width_half" -> 24f
+            "volume_dialog_background_corner_radius" -> 24f
+            "volume_dialog_components_spacing" -> 4f
+            "volume_dialog_button_size" -> 42f
+            "volume_dialog_tap_target_size" -> 42f
+            "volume_dialog_ringer_size" -> 42f
+            "volume_dialog_ringer_rows_padding" -> 0f
+            "volume_dialog_row_margin_bottom" -> 4f
+            "volume_dialog_spacer" -> 4f
+            "volume_dialog_slider_corner_radius" -> 10f
+            else -> null
+        }
+    }
+
+    /**
+     * 返回状态栏相关资源的目标 dp 值。
+     */
+    private fun statusBarDp(entryName: String): Float? {
+        return when (entryName) {
+            "status_bar_icon_drawing_size",
+            "status_bar_icon_drawing_size_dark",
+            "status_bar_wifi_signal_size",
+            "status_bar_mobile_signal_size",
+            "status_bar_mobile_signal_size_updated" -> 16f
+            "status_bar_battery_unified_icon_height" -> 12f
+            "status_bar_battery_unified_icon_width" -> 23f
+            "vivo_statusbar_battery_percentage_in_text_size",
+            "vivo_statusbar_battery_percentage_in_text_size_for_my_language" -> 10.199982f
+            "vivo_status_bar_Percent_padding_top_land",
+            "vivo_status_bar_Percent_padding_top_portrait" -> -0.27499998f
+            else -> null
+        }
+    }
+
+    /** 三个开关合成一个位掩码，使用 SettingsCache 缓存并监听变化。 */
     private fun flags(): Int {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (cachedFlagsAt != 0L && now - cachedFlagsAt < 1000L) return cachedFlags
-        val application = application()
-        if (application == null) {
-            // Application 还没就绪：别让热路径每次都去反射找它，一秒后再试。
-            cachedFlagsAt = now
-            return cachedFlags
+        val application = application() ?: return cachedFlags.coerceAtLeast(0)
+        val context = application.applicationContext
+        
+        // 首次调用时初始化缓存并注册监听
+        if (flagsObserverInstalled.compareAndSet(false, true)) {
+            SettingsCache.init(context)
+            SettingsCache.addListener(SETTING_ENABLED) { cachedFlags = -1 }
+            SettingsCache.addListener(SETTING_STATUS_BAR) { cachedFlags = -1 }
+            SettingsCache.addListener(SETTING_VOLUME) { cachedFlags = -1 }
         }
-        val cr = application.contentResolver
+        
+        // 缓存有效时直接返回
+        if (cachedFlags >= 0) return cachedFlags
+        
+        // 从统一缓存读取，不再直接调用 Settings.Global
         var value = 0
-        if (runCatching { Settings.Global.getInt(cr, SETTING_ENABLED, 0) }.getOrDefault(0) == 1) {
-            value = value or FLAG_ENABLED
-        }
-        if (runCatching { Settings.Global.getInt(cr, SETTING_STATUS_BAR, 0) }.getOrDefault(0) == 1) {
-            value = value or FLAG_STATUS_BAR
-        }
-        if (runCatching { Settings.Global.getInt(cr, SETTING_VOLUME, 0) }.getOrDefault(0) == 1) {
-            value = value or FLAG_VOLUME
-        }
+        if (SettingsCache.getInt(context, SETTING_ENABLED, 0) == 1) value = value or FLAG_ENABLED
+        if (SettingsCache.getInt(context, SETTING_STATUS_BAR, 0) == 1) value = value or FLAG_STATUS_BAR
+        if (SettingsCache.getInt(context, SETTING_VOLUME, 0) == 1) value = value or FLAG_VOLUME
+        
         cachedFlags = value
-        cachedFlagsAt = now
         return value
     }
 
@@ -406,8 +490,8 @@ class MaterialOriginOsHook {
          * 两次资源名查找（id 不是资源时还会各抛一次 NotFoundException）。开关改完本来就要重启
          * SystemUI，缓存一秒完全看不出来，但省掉的是每次布局、每次状态栏刷新上的固定开销。
          */
-        @Volatile private var cachedFlags = 0
-        @Volatile private var cachedFlagsAt = 0L
+        private val flagsObserverInstalled = AtomicBoolean(false)
+        @Volatile private var cachedFlags = -1
         @Volatile private var app: Application? = null
         @Volatile private var moduleContext: Context? = null
         private val nameCache = java.util.concurrent.ConcurrentHashMap<Long, String>()
@@ -433,6 +517,27 @@ class MaterialOriginOsHook {
             "stat_sys_data_fully_connected_5g_plus_plus" to 25f
         )
         private val hiddenStatusViews = setOf("mobile_type", "mobile_type_container", "wifi_in", "wifi_out")
+        
+        /** 通知相关资源集合，仅在 enabled() 为 true 时修改 */
+        private val notificationResources = setOf(
+            "notification_side_paddings",
+            "notification_corner_radius"
+        )
+        
+        /** 状态栏相关资源集合，仅在 statusBarEnabled() 为 true 时修改 */
+        private val statusBarResources = setOf(
+            "status_bar_icon_drawing_size",
+            "status_bar_icon_drawing_size_dark",
+            "status_bar_wifi_signal_size",
+            "status_bar_mobile_signal_size",
+            "status_bar_mobile_signal_size_updated",
+            "status_bar_battery_unified_icon_height",
+            "status_bar_battery_unified_icon_width",
+            "vivo_statusbar_battery_percentage_in_text_size",
+            "vivo_statusbar_battery_percentage_in_text_size_for_my_language",
+            "vivo_status_bar_Percent_padding_top_land",
+            "vivo_status_bar_Percent_padding_top_portrait"
+        )
         private val originalDrawables = setOf(
             "stat_sys_airplane_mode",
             "stat_sys_alarm",

@@ -19,6 +19,38 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class StatusBarIconScaleHook {
     /**
+     * Cached settings data class to avoid repeated Settings.Global queries.
+     * All 9 scale/position settings are stored together for atomic access.
+     */
+    private data class ScaleSettings(
+        val batteryScale: Float = 1f,
+        val batteryX: Float = 0f,
+        val batteryTextScale: Float = 1f,
+        val batteryTextWeight: Int = 700,
+        val wifiScale: Float = 1f,
+        val wifiX: Float = 0f,
+        val clockScale: Float = 1f,
+        val clockX: Float = 0f,
+        val systemIconsScale: Float = 1f
+    )
+
+    /**
+     * Data class for storing icon layout information used by fixIconSpacing().
+     * Holds the view reference, original layout position, and applied scale.
+     */
+    private data class IconInfo(
+        val view: View,
+        val originalLeft: Int,
+        val originalWidth: Int,
+        val scale: Float
+    )
+
+    @Volatile
+    private var cachedSettings = ScaleSettings()
+    @Volatile
+    private var settingsValid = false
+
+    /**
      * Every setting at its stock value means the feature is off, and the status bar must then be
      * left completely alone. These hooks used to run unconditionally: each battery tick, clock
      * update and icon-state pass paid nine Settings queries, a handful of uncached reflective
@@ -342,25 +374,51 @@ class StatusBarIconScaleHook {
         )
     }
 
+    /**
+     * 所有需要监听的设置 key 列表
+     */
+    private val ALL_SETTINGS = listOf(
+        SETTING_BATTERY_SCALE, SETTING_BATTERY_X, SETTING_BATTERY_TEXT_SCALE, SETTING_BATTERY_TEXT_WEIGHT,
+        SETTING_WIFI_SCALE, SETTING_WIFI_X, SETTING_CLOCK_SCALE, SETTING_CLOCK_X, SETTING_SYSTEM_ICONS_SCALE
+    )
+
     private fun ensureObserver(context: Context) {
         if (!observerInstalled.compareAndSet(false, true)) return
         val resolver = context.applicationContext.contentResolver
         val observer = object : ContentObserver(mainHandler) {
             override fun onChange(selfChange: Boolean) {
-                // Back to stock: re-apply once (undo), then every hook turns itself off again.
+                settingsValid = false // 标记缓存失效
+                refreshSettings(context)
                 refreshCustomised(context)
                 applyAllTracked(context)
             }
         }
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_BATTERY_SCALE), false, observer)
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_BATTERY_X), false, observer)
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_BATTERY_TEXT_SCALE), false, observer)
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_BATTERY_TEXT_WEIGHT), false, observer)
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_WIFI_SCALE), false, observer)
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_WIFI_X), false, observer)
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_CLOCK_SCALE), false, observer)
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_CLOCK_X), false, observer)
-        resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_SYSTEM_ICONS_SCALE), false, observer)
+        // 注册所有设置的 observer
+        ALL_SETTINGS.forEach { key ->
+            resolver.registerContentObserver(Settings.Global.getUriFor(key), false, observer)
+        }
+        // 立即读取一次
+        refreshSettings(context)
+    }
+
+    /**
+     * 批量刷新所有设置到缓存，减少重复的跨进程查询开销。
+     * 仅在设置变化时（通过 ContentObserver 触发）或首次初始化时调用。
+     */
+    private fun refreshSettings(context: Context) {
+        val cr = (context.applicationContext ?: context).contentResolver
+        cachedSettings = ScaleSettings(
+            batteryScale = runCatching { Settings.Global.getInt(cr, SETTING_BATTERY_SCALE, 100) }.getOrDefault(100).toFloat().coerceIn(50f, 150f) / 100f,
+            batteryX = runCatching { Settings.Global.getInt(cr, SETTING_BATTERY_X, 0) }.getOrDefault(0).toFloat().coerceIn(-150f, 150f),
+            batteryTextScale = runCatching { Settings.Global.getInt(cr, SETTING_BATTERY_TEXT_SCALE, 100) }.getOrDefault(100).toFloat().coerceIn(50f, 150f) / 100f,
+            batteryTextWeight = runCatching { Settings.Global.getInt(cr, SETTING_BATTERY_TEXT_WEIGHT, 700) }.getOrDefault(700).coerceIn(100, 900),
+            wifiScale = runCatching { Settings.Global.getInt(cr, SETTING_WIFI_SCALE, 100) }.getOrDefault(100).toFloat().coerceIn(50f, 150f) / 100f,
+            wifiX = runCatching { Settings.Global.getInt(cr, SETTING_WIFI_X, 0) }.getOrDefault(0).toFloat().coerceIn(-150f, 150f),
+            clockScale = runCatching { Settings.Global.getInt(cr, SETTING_CLOCK_SCALE, 100) }.getOrDefault(100).toFloat().coerceIn(50f, 150f) / 100f,
+            clockX = runCatching { Settings.Global.getInt(cr, SETTING_CLOCK_X, 0) }.getOrDefault(0).toFloat().coerceIn(-150f, 150f),
+            systemIconsScale = runCatching { Settings.Global.getInt(cr, SETTING_SYSTEM_ICONS_SCALE, 100) }.getOrDefault(100).toFloat().coerceIn(50f, 150f) / 100f
+        )
+        settingsValid = true
     }
 
     private fun applyAllTracked(context: Context) {
@@ -587,42 +645,99 @@ class StatusBarIconScaleHook {
     }
 
     /**
-     * 缩放后图标间距修正：当图标被缩小时，原生布局仍按原始宽度排列，
+     * 缩放后图标间距修正：当图标缩放后，原生布局仍按原始宽度排列，
      * 导致图标之间出现重叠或拥挤。这里通过设置每个图标的 translationX
      * 来补偿缩放带来的间距变化，使图标在缩放后仍保持视觉等距。
-     * 非原生主题的图标可能尺寸不同，这里统一按缩放比例处理。
+     * 
+     * 算法原理：
+     * - 收集所有可见图标及其布局信息
+     * - 计算每个图标缩放后的视觉宽度差 (widthDelta = originalWidth * (1 - scale))
+     * - 使用累积偏移量补偿缩放导致的间距变化
+     * - compensationForPrev = prevWidthDelta / 2f (前一个图标的补偿)
+     * - compensationForCurr = currWidthDelta / 2f (当前图标的补偿)
+     * 
+     * 缩放场景处理：
+     * - scale < 1.0 (缩小): widthDelta > 0，图标视觉变小，向中间靠拢
+     * - scale > 1.0 (放大): widthDelta < 0，图标视觉变大，向外扩展避免重叠
+     * - 算法使用 (1f - scale) 自动处理两种情况，无需特殊分支
+     * 
+     * 边界保护：
+     * - 缩放值已被限制在 50%-150% 范围内 (refreshSettings() 中的 coerceIn)
+     * - 这确保图标不会过度放大导致严重溢出
+     * 
+     * @see Requirements 2.14, 2.15
      */
     private fun fixIconSpacing(container: ViewGroup, wifiScale: Float, iconsScale: Float) {
         val count = container.childCount
         if (count <= 1) return
-        // 计算每个图标的实际可视宽度（缩放后），并设置 translationX 使间距均匀
-        var prevRight = 0f
+        
+        // 收集所有可见图标及其布局信息
+        val visibleIcons = mutableListOf<IconInfo>()
         for (i in 0 until count) {
             val child = container.getChildAt(i) ?: continue
-            if (child.visibility == View.GONE) continue
+            if (child.visibility == View.GONE || child.width <= 0) continue
             val isWifi = isWifiView(child)
             val scale = if (isWifi) wifiScale else iconsScale
-            if (child.width <= 0) continue
-            // 缩放后实际宽度
-            val scaledWidth = child.width * scale
-            // 原始间距 = child.left - prevRight
-            // 目标间距 = 保持与缩放前相同的视觉间距比例
-            // 如果图标缩放 < 1，可以适度增加间距避免拥挤
-            if (scale < 1f) {
-                val extraSpace = child.width * (1f - scale) * 0.3f
-                // 只在有前一个图标时调整
-                if (i > 0) {
-                    val currentTx = child.translationX
-                    // 向右微调以补偿缩放导致的拥挤
-                    child.translationX = currentTx + extraSpace * 0.5f
-                    val state = getViewState(container, child)
-                    if (state != null) {
-                        val current = (readField(state, "translationX") as? Number)?.toFloat() ?: 0f
-                        setFloatField(state, "translationX", current + extraSpace * 0.5f)
-                    }
+            visibleIcons.add(IconInfo(child, child.left, child.width, scale))
+        }
+        
+        if (visibleIcons.size <= 1) return
+        
+        // 获取容器宽度用于边界检查
+        val containerWidth = container.width
+        
+        // 计算缩放补偿
+        var accumulatedOffset = 0f
+        for (i in 1 until visibleIcons.size) {
+            val prev = visibleIcons[i - 1]
+            val curr = visibleIcons[i]
+            
+            // 前一个图标缩放后的视觉宽度差
+            // scale < 1.0: widthDelta > 0 (缩小，释放空间)
+            // scale > 1.0: widthDelta < 0 (放大，需要更多空间)
+            val prevWidthDelta = prev.originalWidth * (1f - prev.scale)
+            
+            // 当前图标的视觉宽度差
+            val currWidthDelta = curr.originalWidth * (1f - curr.scale)
+            
+            // 补偿值：每个图标的视觉宽度变化的一半（因为缩放以中心为支点）
+            val compensationForPrev = prevWidthDelta / 2f
+            val compensationForCurr = currWidthDelta / 2f
+            
+            // 总偏移量：累积前面所有图标的缩放影响
+            accumulatedOffset += compensationForPrev - compensationForCurr
+            
+            // 应用偏移（取负值是因为累积的是"释放"的空间，实际要向左移动）
+            var targetTranslationX = -accumulatedOffset
+            
+            // 边界检查：防止图标溢出容器（主要针对 scale > 1.0 的情况）
+            if (containerWidth > 0) {
+                val currVisualRight = curr.originalLeft + curr.originalWidth * curr.scale / 2f + 
+                                      curr.originalWidth / 2f + targetTranslationX
+                val currVisualLeft = curr.originalLeft + curr.originalWidth / 2f - 
+                                     curr.originalWidth * curr.scale / 2f + targetTranslationX
+                
+                // 如果右边界超出容器，限制偏移量
+                if (currVisualRight > containerWidth) {
+                    val overflow = currVisualRight - containerWidth
+                    targetTranslationX -= overflow
+                }
+                
+                // 如果左边界小于 0，限制偏移量
+                if (currVisualLeft < 0) {
+                    targetTranslationX -= currVisualLeft
                 }
             }
-            prevRight = child.left + child.width * scale + child.translationX
+            
+            if (curr.view.translationX != targetTranslationX) {
+                curr.view.translationX = targetTranslationX
+                
+                // 同步更新 ViewState 以保持一致性
+                val state = getViewState(container, curr.view)
+                if (state != null) {
+                    setFloatField(state, "translationX", targetTranslationX)
+                }
+            }
         }
     }
 
@@ -758,39 +873,48 @@ class StatusBarIconScaleHook {
     }
 
     private fun getBatteryScale(context: Context): Float {
-        return Settings.Global.getInt(context.contentResolver, SETTING_BATTERY_SCALE, 100).toFloat().coerceIn(50f, 150f) / 100f
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.batteryScale
     }
 
     private fun getBatteryX(context: Context): Float {
-        return Settings.Global.getInt(context.contentResolver, SETTING_BATTERY_X, 0).toFloat().coerceIn(-150f, 150f)
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.batteryX
     }
 
     private fun getBatteryTextScale(context: Context): Float {
-        return Settings.Global.getInt(context.contentResolver, SETTING_BATTERY_TEXT_SCALE, 100).toFloat().coerceIn(50f, 150f) / 100f
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.batteryTextScale
     }
 
     private fun getBatteryTextWeight(context: Context): Int {
-        return Settings.Global.getInt(context.contentResolver, SETTING_BATTERY_TEXT_WEIGHT, 700).coerceIn(100, 900)
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.batteryTextWeight
     }
 
     private fun getWifiScale(context: Context): Float {
-        return Settings.Global.getInt(context.contentResolver, SETTING_WIFI_SCALE, 100).toFloat().coerceIn(50f, 150f) / 100f
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.wifiScale
     }
 
     private fun getWifiX(context: Context): Float {
-        return Settings.Global.getInt(context.contentResolver, SETTING_WIFI_X, 0).toFloat().coerceIn(-150f, 150f)
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.wifiX
     }
 
     private fun getClockScale(context: Context): Float {
-        return Settings.Global.getInt(context.contentResolver, SETTING_CLOCK_SCALE, 100).toFloat().coerceIn(50f, 150f) / 100f
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.clockScale
     }
 
     private fun getClockX(context: Context): Float {
-        return Settings.Global.getInt(context.contentResolver, SETTING_CLOCK_X, 0).toFloat().coerceIn(-150f, 150f)
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.clockX
     }
 
     private fun getSystemIconsScale(context: Context): Float {
-        return Settings.Global.getInt(context.contentResolver, SETTING_SYSTEM_ICONS_SCALE, 100).toFloat().coerceIn(50f, 150f) / 100f
+        if (!settingsValid) refreshSettings(context)
+        return cachedSettings.systemIconsScale
     }
 
     private fun readField(instance: Any, name: String): Any? {
