@@ -1,4 +1,4 @@
-package dev.unvoid.originceiler
+﻿package dev.unvoid.originceiler
 
 import kotlin.math.roundToInt
 import android.app.Activity
@@ -136,15 +136,15 @@ class CircleToSearchHook : IXposedHookLoadPackage {
     }
 
     override fun handleLoadPackage(loadPackageParam: XC_LoadPackage.LoadPackageParam) {
-        // 安全模式：一条系统属性就能让整个模块停摆，不需要进 LSPosed 也能把手机救回来。
-        // 属性在入口读一次并缓存在进程内，开销是每次进程启动一次反射。
+        // 安全模式：一条系统属性就能让整个模块停摆，不需要进 LSPosed 也能把手机救回来�?
+        // 属性在入口读一次并缓存在进程内，开销是每次进程启动一次反射�?
         if (SafeMode.enabled) {
             XposedBridge.log("OriginCeiler: safe mode on, skipping ${loadPackageParam.packageName}")
             return
         }
-        // 入口整段兜底。任何一个 hook 在「安装阶段」抛异常，异常会一路传回宿主应用的
-        // handleBindApplication —— 表现就是桌面黑屏、SystemUI 起不来，重启后同一帧再崩一次。
-        // 这里只记录不抛，单个功能坏掉最多是不生效。
+        // 入口整段兜底。任何一�?hook 在「安装阶段」抛异常，异常会一路传回宿主应用的
+        // handleBindApplication —�?表现就是桌面黑屏、SystemUI 起不来，重启后同一帧再崩一次�?
+        // 这里只记录不抛，单个功能坏掉最多是不生效�?
         try {
             handleLoadPackageInner(loadPackageParam)
         } catch (error: Throwable) {
@@ -331,7 +331,7 @@ class CircleToSearchHook : IXposedHookLoadPackage {
             runCatching { hookBlueLmToasts(loadPackageParam.classLoader) }
                 .onFailure(XposedBridge::log)
         }
-        // BlueLM 俄语化已下线（界面只有中文）：不再挂钩 BlueLM 进程，省掉一个 loadClass 挂钩。
+        // BlueLM 俄语化已下线（界面只有中文）：不再挂�?BlueLM 进程，省掉一�?loadClass 挂钩�?
         val processName = runCatching { loadPackageParam.javaClass.getField("processName").get(loadPackageParam) as? String }.getOrNull()
         if (loadPackageParam.packageName == "com.vivo.upslide" || processName == "com.vivo.upslide") {
             runCatching { HomePillHook.installUpslide() }
@@ -3458,3 +3458,4 @@ class CircleToSearchHook : IXposedHookLoadPackage {
         }.getOrNull()?.also { cachedApplication = it }
     }
 }
+

@@ -61,10 +61,10 @@ class RootThemeInstaller(private val context: Context) {
         return execute(command)
     }
 
-    /** 桌面/SystemUI 卡在半截时的应急：重启插件与 SystemUI，再把前台切回桌面。 */
+    /** 桌面/SystemUI 卡在半截时的应急：重启插件�?SystemUI，再把前台切回桌面�?*/
     /**
-     * 导出兼容性自检：机型、OriginOS 版本，加上各 hook 在 logcat 里打出的命中情况。
-     * 换机型排查时，这一份文件比描述十句话都准。
+     * 导出兼容性自检：机型、OriginOS 版本，加上各 hook �?logcat 里打出的命中情况�?
+     * 换机型排查时，这一份文件比描述十句话都准�?
      */
     fun exportCompatReport(): RootResult = execute(
         "mkdir -p /sdcard/Download; " +
@@ -115,26 +115,26 @@ class RootThemeInstaller(private val context: Context) {
     }
 
     /**
-     * 应用自定义网格。
+     * 应用自定义网格�?
      *
-     * 这一步必然要 force-stop 桌面再把它拉回来，而 force-stop 会给包打上 stopped 标记：
-     * 隐式 HOME intent 在部分 ROM 上解析不到它，`am start -a MAIN -c HOME` 会静默失败，
-     * 用户就卡在设置页回不到桌面。所以拉起桌面统一走 [GO_HOME_DEF] 的三档兜底，
-     * 并且在拉起失败时把两份 prefs 原样还回去 —— 宁可网格没改成，也不能让桌面起不来。
+     * 这一步必然要 force-stop 桌面再把它拉回来，�?force-stop 会给包打�?stopped 标记�?
+     * 隐式 HOME intent 在部�?ROM 上解析不到它，`am start -a MAIN -c HOME` 会静默失败，
+     * 用户就卡在设置页回不到桌面。所以拉起桌面统一�?[GO_HOME_DEF] 的三档兜底，
+     * 并且在拉起失败时把两�?prefs 原样还回�?—�?宁可网格没改成，也不能让桌面起不来�?
      *
-     * 返回的 message 是脚本打的标记：`OK` 成功，`ROLLBACK` 已回滚。
+     * 返回�?message 是脚本打的标记：`OK` 成功，`ROLLBACK` 已回滚�?
      */
     /**
-     * 把网格写进桌面自己的 prefs。
+     * 把网格写进桌面自己的 prefs�?
      *
-     * 不能整份覆盖：不同机型的键名不一样（`oldCountX/Y`、`newCountX/Y`、
-     * `launcher_newCountX_2` 各代混用），而整份写掉还会顺手删除文件夹、热座这些
-     * 我们不管的布局状态 —— 表现就是「网格没变，别的东西还乱了」。所以只改已存在的键，
-     * 缺的补在 `</map>` 前，其余原样保留。
+     * 不能整份覆盖：不同机型的键名不一样（`oldCountX/Y`、`newCountX/Y`�?
+     * `launcher_newCountX_2` 各代混用），而整份写掉还会顺手删除文件夹、热座这�?
+     * 我们不管的布局状�?—�?表现就是「网格没变，别的东西还乱了」。所以只改已存在的键�?
+     * 缺的补在 `</map>` 前，其余原样保留�?
      *
-     * [cols]、[rows] 是 Kotlin 侧的变量名，直接拼进脚本。
+     * [cols]、[rows] �?Kotlin 侧的变量名，直接拼进脚本�?
      */
-    private fun gridPrefsShell(cols: String, rows: String): String = """
+    private fun gridPrefsShell(cols: Int, rows: Int): String = """
             LAYOUT=${'$'}LAUNCHER_PREFS/com.bbk.launcher2.layout.xml
             L3=${'$'}LAUNCHER_PREFS/com.android.launcher3.prefs.xml
             merge_int() {
@@ -190,7 +190,7 @@ class RootThemeInstaller(private val context: Context) {
         } else ""
 
 
-        val gridMerge = gridPrefsShell("safeCols", "safeRows")
+        val gridMerge = gridPrefsShell(safeCols, safeRows)
 
         val script = """
             echo "apply ${safeCols}x${safeRows}" >> $GRID_LOG
@@ -245,7 +245,7 @@ $gridMerge
 
     /**
      * 恢复出厂网格。和 [applyLauncherGrid] 同一条重启链：先备份、失败就还回去，
-     * 标记 `OK` / `ROLLBACK` 的含义也一样（这里的 ROLLBACK 指恢复失败、仍停在自定义网格）。
+     * 标记 `OK` / `ROLLBACK` 的含义也一样（这里�?ROLLBACK 指恢复失败、仍停在自定义网格）�?
      */
     fun resetLauncherGrid(): RootResult {
         val cr = context.contentResolver
@@ -255,7 +255,7 @@ $gridMerge
         val prevRows = Settings.Global.getInt(cr, LauncherGridHook.SETTING_GRID_ROWS, origRows).coerceAtLeast(1)
 
 
-        val gridMerge = gridPrefsShell("origCols", "origRows")
+        val gridMerge = gridPrefsShell(origCols, origRows)
 
         val script = """
             echo "reset to ${origCols}x${origRows}" >> $GRID_LOG
@@ -623,7 +623,7 @@ $gridMerge
     fun setMessagesInOriginIsland(enabled: Boolean): RootResult =
         execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_MESSAGES} ${if (enabled) 1 else 0}")
 
-    /** 只写开关：横幅判断每次弹之前都读一次，不用重启 SystemUI。 */
+    /** 只写开关：横幅判断每次弹之前都读一次，不用重启 SystemUI�?*/
     fun setHideMessageBanners(enabled: Boolean): RootResult =
         execute("settings put global ${OriginIslandLiveUpdatesHook.SETTING_HIDE_BANNER} ${if (enabled) 1 else 0}")
 
@@ -822,12 +822,12 @@ echo applied
 
     private companion object {
         /**
-         * 杀掉 SystemUI 之后确认它还活着。
+         * 杀�?SystemUI 之后确认它还活着�?
          *
-         * 原来只发一条 killall 就结束：SystemUI 是 persistent 进程，正常情况下
-         * ActivityManager 会立刻重启它；但连续被杀、或同时把 systemuiplugin 也
+         * 原来只发一�?killall 就结束：SystemUI �?persistent 进程，正常情况下
+         * ActivityManager 会立刻重启它；但连续被杀、或同时�?systemuiplugin �?
          * force-stop 掉时，AM 会退避重试，屏幕就停在只剩壁纸、回不到系统界面的状态，
-         * 只有重置设置才恢复。这里补一次显式拉起，失败也只是多花一秒。
+         * 只有重置设置才恢复。这里补一次显式拉起，失败也只是多花一秒�?
          */
         const val RESTART_SYSTEMUI =
             "killall com.android.systemui 2>/dev/null || true; sleep 1; " +
@@ -839,18 +839,18 @@ echo applied
         const val GRID_LOG = "/data/adb/originceiler/grid_apply.log"
 
         /**
-         * 把前台切回桌面，定义 `go_home`（成功返回 0）。
+         * 把前台切回桌面，定义 `go_home`（成功返�?0）�?
          *
-         * `am force-stop` 会给包打上 stopped 标记，之后隐式 HOME intent 在部分 ROM 上
-         * 解析不到它，`am start -a MAIN -c HOME` 会静默失败、什么也不发生 —— 桌面明明
-         * 该起来却停在设置页。按可靠性排三档：
+         * `am force-stop` 会给包打�?stopped 标记，之后隐�?HOME intent 在部�?ROM �?
+         * 解析不到它，`am start -a MAIN -c HOME` 会静默失败、什么也不发�?—�?桌面明明
+         * 该起来却停在设置页。按可靠性排三档�?
          *
-         * 1. HOME 键：走 ActivityTaskManager 自己的 home 解析，不吃 stopped 过滤；
-         * 2. 问系统要 home 组件（`cmd package resolve-activity`），显式 `am start -n`；
-         * 3. 隐式 HOME intent 兜底。
+         * 1. HOME 键：�?ActivityTaskManager 自己�?home 解析，不�?stopped 过滤�?
+         * 2. 问系统要 home 组件（`cmd package resolve-activity`），显式 `am start -n`�?
+         * 3. 隐式 HOME intent 兜底�?
          *
-         * 每档之后用 `mResumedActivity` 确认，确认到了就停，最多等 11 秒
-         * （桌面冷启动要重建图标缓存，慢是正常的）。
+         * 每档之后�?`mResumedActivity` 确认，确认到了就停，最多等 11 �?
+         * （桌面冷启动要重建图标缓存，慢是正常的）�?
          */
         val GO_HOME_DEF: String = """
             HOME_PKG=${'$'}(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -n 1 | cut -d/ -f1)
@@ -876,7 +876,7 @@ echo applied
             }
         """.trimIndent()
 
-        /** 定义 + 立刻调用，用来替换脚本末尾那句裸的 `am start ... HOME`。 */
+        /** 定义 + 立刻调用，用来替换脚本末尾那句裸�?`am start ... HOME`�?*/
         val GO_HOME: String = GO_HOME_DEF + "\ngo_home >/dev/null 2>&1 || true"
 
         val MODULE_PACKAGE = BuildConfig.APPLICATION_ID

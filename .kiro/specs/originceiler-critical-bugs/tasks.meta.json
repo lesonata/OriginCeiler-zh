@@ -1,0 +1,939 @@
+{
+  "pbtResults": {
+    "1. 编写 Bug 条件探索测试": {
+      "status": "passed",
+      "failingExample": "Bug 条件已确认存在:\n\n反例 1 - MaterialOriginOsHook 1秒缓存延迟:\n\"设置修改后 500ms 内 hook 仍返回旧值\"\n- T+0ms: 用户开启设置\n- T+10ms: Settings.Global.putInt() 成功\n- T+100ms: hook 调用 flags() 返回缓存的旧值\n- T+1000ms: 缓存过期才返回新值\n\n反例 2 - StatusBarIconScaleHook 9次查询:\n\"单次状态更新执行 18 次 Settings.Global.getInt()\"\n- refreshCustomised(): 9 次查询\n- applyAllTracked() 中 get*Scale/X(): 9 次查询\n\n反例 3 - LauncherIconPack 4次查询:\n\"100 个桌面图标渲染执行 400 次 Settings 查询\"\n- 每个 applyEffects() 调用 4 次 getInt()\n\n性能影响: 1秒内典型使用约 293 次跨进程 IPC 调用",
+      "lastRunTimestamp": 1796367364104
+    },
+    "2. 编写保留性属性测试（修复前在原代码上执行）": {
+      "status": "passed",
+      "lastRunTimestamp": 1796367723347
+    }
+  },
+  "executionHistory": {
+    "1. 编写 Bug 条件探索测试": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069111
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367077284
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367376974
+      }
+    ],
+    "2. 编写保留性属性测试（修复前在原代码上执行）": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069251
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367384411
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367739254
+      }
+    ],
+    "3.1 创建 SettingsCache.kt 文件骨架": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069305
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367745336
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367784178
+      }
+    ],
+    "3.2 实现 CacheEntry 数据结构": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069425
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367789904
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367814391
+      }
+    ],
+    "3.3 实现 init() 初始化方法": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069457
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367817653
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367942692
+      }
+    ],
+    "3.4 实现 getInt() 缓存读取方法": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069494
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367946458
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367995095
+      }
+    ],
+    "3.5 实现 getString() 缓存读取方法": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069530
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367998111
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796368094257
+      }
+    ],
+    "3.6 实现 ContentObserver 机制": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069570
+      },
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796368097529
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369450198
+      }
+    ],
+    "3.7 实现 addListener() 变化监听器": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069621
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369459838
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369518607
+      }
+    ],
+    "3.8 实现 invalidate() 和 clear() 方法": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069657
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369522136
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369570669
+      }
+    ],
+    "3.9 编写 SettingsCache 单元测试": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069694
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369573873
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369737557
+      }
+    ],
+    "4.1 添加 SettingsCache 依赖": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069731
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369744410
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369805365
+      }
+    ],
+    "4.2 重构 flags() 方法使用 SettingsCache": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069766
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369809286
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369886813
+      }
+    ],
+    "4.3 添加资源 hook 隔离机制": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069807
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369890346
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370000064
+      }
+    ],
+    "4.4 修改 hookDimension() 使用隔离机制": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069840
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370003199
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370052214
+      }
+    ],
+    "4.5 验证 Bug 条件探索测试现在通过": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069882
+      },
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370060155
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370169728
+      }
+    ],
+    "4.6 验证保留性测试仍然通过": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069917
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370173536
+      }
+    ],
+    "5.1 定义 ScaleSettings 数据结构": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069952
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370177229
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370320329
+      }
+    ],
+    "5.2 重构 ensureObserver() 统一监听": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367069990
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370324193
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370536987
+      }
+    ],
+    "5.3 实现 refreshSettings() 批量读取": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070027
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370540880
+      }
+    ],
+    "5.4 重构所有 get*Scale/X() 方法使用缓存": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070062
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370544742
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370618080
+      }
+    ],
+    "6.1 定义 IconInfo 数据结构": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070101
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370621924
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370707991
+      }
+    ],
+    "6.2 重写 fixIconSpacing() 核心算法": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070143
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370711407
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370787334
+      }
+    ],
+    "6.3 处理 scale > 1.0 的情况": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070201
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370791286
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371028883
+      }
+    ],
+    "6.4 同步 ViewState 的 translationX": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070238
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371032298
+      }
+    ],
+    "6.5 编写 fixIconSpacing() 单元测试": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070274
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371035991
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371248911
+      }
+    ],
+    "7.1 增强 restartLauncher() 缓存清理": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070311
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371256793
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371356026
+      }
+    ],
+    "7.2 增强 SharedPreferences 写入": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070350
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371360309
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371494717
+      }
+    ],
+    "7.3 实现更可靠的重启机制": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070392
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371467833
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371501237
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371567716
+      }
+    ],
+    "7.4 验证桌面图标风格切换功能": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070438
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371467885
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371573814
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371842354
+      }
+    ],
+    "8.1 定义 EffectSettings 数据结构": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070478
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371467942
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371849287
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371921136
+      }
+    ],
+    "8.2 实现 installEffectsObserver()": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070519
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371467983
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371927141
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371995110
+      }
+    ],
+    "8.3 实现 refreshEffectsCache()": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070555
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468020
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371998365
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372034241
+      }
+    ],
+    "8.4 重构 applyEffects() 使用缓存": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070595
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468062
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372037213
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372153011
+      }
+    ],
+    "9.1 设置同步流程测试": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070632
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468105
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372160332
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372285403
+      }
+    ],
+    "9.2 状态栏图标缩放测试": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070671
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468155
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372288466
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372493191
+      }
+    ],
+    "9.3 Material You 音量面板隔离测试": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070709
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468200
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372496189
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372728816
+      }
+    ],
+    "9.4 桌面图标风格切换测试": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070747
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468262
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372732327
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372832134
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372838188
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372996980
+      }
+    ],
+    "9.5 性能测试（发热验证）": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070783
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468303
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372832182
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796373000222
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796373210513
+      }
+    ],
+    "10.1 玻璃效果验证": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070821
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468342
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372832240
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796373216891
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796373563837
+      }
+    ],
+    "10.2 SafeMode 验证": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070863
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468383
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372832286
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796373566922
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796373756769
+      }
+    ],
+    "10.3 默认行为验证": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070925
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468426
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372832333
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796373759943
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374087397
+      }
+    ],
+    "10.4 其他功能验证": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070960
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468464
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372832374
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374090393
+      },
+      {
+        "executionId": "dbdab4db-11ee-45cc-81d2-59f1f793a29f",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374287232
+      },
+      {
+        "executionId": "dbdab4db-11ee-45cc-81d2-59f1f793a29f",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374290330
+      },
+      {
+        "executionId": "dbdab4db-11ee-45cc-81d2-59f1f793a29f",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374424159
+      }
+    ],
+    "11. Checkpoint - 确保所有测试通过": [
+      {
+        "executionId": "bd237a83-10e4-485d-86f5-86aa364a0f9c",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796367070997
+      },
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371468505
+      },
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372832416
+      },
+      {
+        "executionId": "dbdab4db-11ee-45cc-81d2-59f1f793a29f",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374287286
+      },
+      {
+        "executionId": "dbdab4db-11ee-45cc-81d2-59f1f793a29f",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374427514
+      },
+      {
+        "executionId": "dbdab4db-11ee-45cc-81d2-59f1f793a29f",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374652570
+      }
+    ],
+    "3. 新建 SettingsCache 统一缓存管理器": [
+      {
+        "executionId": "a43aa40b-b146-4177-840c-ca609fc6810a",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796369737605
+      }
+    ],
+    "4. 优化 MaterialOriginOsHook 的 flags() 缓存机制": [
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370173593
+      }
+    ],
+    "5. 优化 StatusBarIconScaleHook 批量缓存": [
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796370618129
+      }
+    ],
+    "6. 修复 fixIconSpacing() 算法": [
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371248976
+      }
+    ],
+    "7. 增强 LauncherIconSettingsHook 图标缓存清理": [
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796371842433
+      }
+    ],
+    "8. 优化 LauncherIconPack 效果设置缓存": [
+      {
+        "executionId": "d703ebdd-1c80-42ee-bff2-9d54e80629c2",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796372153056
+      }
+    ],
+    "9. 完整功能集成测试": [
+      {
+        "executionId": "31ba6151-7dc1-49d5-8f75-99197518764e",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796373210565
+      }
+    ],
+    "10. 保留性回归测试": [
+      {
+        "executionId": "dbdab4db-11ee-45cc-81d2-59f1f793a29f",
+        "chatSessionId": "sess_ff78e4c0-3685-4028-8cb8-1c99e9b6673f",
+        "timestamp": 1796374424216
+      }
+    ]
+  }
+}

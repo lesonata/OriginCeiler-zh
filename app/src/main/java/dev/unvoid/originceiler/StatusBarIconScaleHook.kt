@@ -54,7 +54,7 @@ class StatusBarIconScaleHook {
      * Every setting at its stock value means the feature is off, and the status bar must then be
      * left completely alone. These hooks used to run unconditionally: each battery tick, clock
      * update and icon-state pass paid nine Settings queries, a handful of uncached reflective
-     * field writes and an unconditional `requestLayout()` — a status-bar relayout per battery
+     * field writes and an unconditional `requestLayout()` �?a status-bar relayout per battery
      * percent, per minute (per second with seconds shown) and per icon visibility change, for a
      * scale of 1.0 that changes nothing. A relayout requested from inside the layout pass is also
      * the classic way to pin the UI in an endless measure/layout loop.
@@ -145,9 +145,9 @@ class StatusBarIconScaleHook {
                         if (state != null) {
                             setFloatField(state, "scaleX", targetScale)
                             setFloatField(state, "scaleY", targetScale)
-                            if (isWifi && wifiX != 0f) {
-                                val current = (readField(state, "translationX") as? Number)?.toFloat() ?: 0f
-                                setFloatField(state, "translationX", current + wifiX)
+                            if (isWifi) {
+                                // ֱ������ wifiX�����ۼӣ����ⷴ��ˢ�µ���ƫ���ۼ�
+                                setFloatField(state, "translationX", wifiX)
                             }
                         }
                     }
@@ -358,7 +358,7 @@ class StatusBarIconScaleHook {
             }
         })
 
-        // 换机型排查用：这台机器的 SystemUI 里，我们替换尺寸的那几个类是否存在。
+        // 换机型排查用：这台机器的 SystemUI 里，我们替换尺寸的那几个类是否存在�?
         val probe = listOf(
             "com.android.systemui.statusbar.phone.StatusIconContainer",
             "com.vivo.systemui.battery.VivoHorBatteryIconView",
@@ -397,13 +397,13 @@ class StatusBarIconScaleHook {
         ALL_SETTINGS.forEach { key ->
             resolver.registerContentObserver(Settings.Global.getUriFor(key), false, observer)
         }
-        // 立即读取一次
+        // 立即读取一�?
         refreshSettings(context)
     }
 
     /**
-     * 批量刷新所有设置到缓存，减少重复的跨进程查询开销。
-     * 仅在设置变化时（通过 ContentObserver 触发）或首次初始化时调用。
+     * 批量刷新所有设置到缓存，减少重复的跨进程查询开销�?
+     * 仅在设置变化时（通过 ContentObserver 触发）或首次初始化时调用�?
      */
     private fun refreshSettings(context: Context) {
         val cr = (context.applicationContext ?: context).contentResolver
@@ -480,7 +480,7 @@ class StatusBarIconScaleHook {
      * Idempotent on purpose: a value that is already applied must not schedule another layout.
      * These run on every battery tick and on every icon-state pass, and an unconditional
      * `requestLayout()` from a hook that can fire inside a layout pass is exactly how a status bar
-     * ends up re-laying itself out forever — the frozen-screen symptom.
+     * ends up re-laying itself out forever �?the frozen-screen symptom.
      */
     private fun applyBatteryScale(view: View, scale: Float, translationX: Float) {
         val pivotX = view.width.toFloat()
@@ -603,7 +603,7 @@ class StatusBarIconScaleHook {
     private fun applyContainerChildren(container: ViewGroup, wifiScale: Float, iconsScale: Float, wifiX: Float) {
         var changed = false
         val count = container.childCount
-        // 计算缩放后图标实际占用的宽度，用于补正间距避免拥挤
+        // 计算缩放后图标实际占用的宽度，用于补正间距避免拥�?
         for (i in 0 until count) {
             val child = container.getChildAt(i) ?: continue
             val isWifi = isWifiView(child)
@@ -618,10 +618,10 @@ class StatusBarIconScaleHook {
             child.scaleX = targetScale
             child.scaleY = targetScale
             // 缩放后的图标实际宽度变小，需要通过 translationX 让间距与缩放比例匹配
-            // 原生状态下间距由布局系统管理，缩放后需要手动补正
+            // 原生状态下间距由布局系统管理，缩放后需要手动补�?
             if (targetScale < 1f && child.width > 0) {
                 val widthDelta = child.width * (1f - targetScale) / 2f
-                // 保持居中，但补正缩放带来的视觉间距变化
+                // 保持居中，但补正缩放带来的视觉间距变�?
                 // 向后图标向左靠拢，向前图标向右靠拢，保持视觉等距
             }
             val state = getViewState(container, child)
@@ -638,32 +638,32 @@ class StatusBarIconScaleHook {
             containerMethod(container.javaClass, "calculateIconTranslations")?.invoke(container)
             containerMethod(container.javaClass, "applyIconStates")?.invoke(container)
         }
-        // 缩放后重新计算图标间距，避免图标挤在一起
+        // 缩放后重新计算图标间距，避免图标挤在一�?
         fixIconSpacing(container, wifiScale, iconsScale)
         container.requestLayout()
         container.invalidate()
     }
 
     /**
-     * 缩放后图标间距修正：当图标缩放后，原生布局仍按原始宽度排列，
-     * 导致图标之间出现重叠或拥挤。这里通过设置每个图标的 translationX
-     * 来补偿缩放带来的间距变化，使图标在缩放后仍保持视觉等距。
+     * 缩放后图标间距修正：当图标缩放后，原生布局仍按原始宽度排列�?
+     * 导致图标之间出现重叠或拥挤。这里通过设置每个图标�?translationX
+     * 来补偿缩放带来的间距变化，使图标在缩放后仍保持视觉等距�?
      * 
-     * 算法原理：
+     * 算法原理�?
      * - 收集所有可见图标及其布局信息
-     * - 计算每个图标缩放后的视觉宽度差 (widthDelta = originalWidth * (1 - scale))
+     * - 计算每个图标缩放后的视觉宽度�?(widthDelta = originalWidth * (1 - scale))
      * - 使用累积偏移量补偿缩放导致的间距变化
      * - compensationForPrev = prevWidthDelta / 2f (前一个图标的补偿)
-     * - compensationForCurr = currWidthDelta / 2f (当前图标的补偿)
+     * - compensationForCurr = currWidthDelta / 2f (当前图标的补�?
      * 
-     * 缩放场景处理：
-     * - scale < 1.0 (缩小): widthDelta > 0，图标视觉变小，向中间靠拢
+     * 缩放场景处理�?
+     * - scale < 1.0 (缩小): widthDelta > 0，图标视觉变小，向中间靠�?
      * - scale > 1.0 (放大): widthDelta < 0，图标视觉变大，向外扩展避免重叠
      * - 算法使用 (1f - scale) 自动处理两种情况，无需特殊分支
      * 
-     * 边界保护：
-     * - 缩放值已被限制在 50%-150% 范围内 (refreshSettings() 中的 coerceIn)
-     * - 这确保图标不会过度放大导致严重溢出
+     * 边界保护�?
+     * - 缩放值已被限制在 50%-150% 范围�?(refreshSettings() 中的 coerceIn)
+     * - 这确保图标不会过度放大导致严重溢�?
      * 
      * @see Requirements 2.14, 2.15
      */
@@ -683,7 +683,7 @@ class StatusBarIconScaleHook {
         
         if (visibleIcons.size <= 1) return
         
-        // 获取容器宽度用于边界检查
+        // 获取容器宽度用于边界检�?
         val containerWidth = container.width
         
         // 计算缩放补偿
@@ -693,14 +693,14 @@ class StatusBarIconScaleHook {
             val curr = visibleIcons[i]
             
             // 前一个图标缩放后的视觉宽度差
-            // scale < 1.0: widthDelta > 0 (缩小，释放空间)
-            // scale > 1.0: widthDelta < 0 (放大，需要更多空间)
+            // scale < 1.0: widthDelta > 0 (缩小，释放空�?
+            // scale > 1.0: widthDelta < 0 (放大，需要更多空�?
             val prevWidthDelta = prev.originalWidth * (1f - prev.scale)
             
             // 当前图标的视觉宽度差
             val currWidthDelta = curr.originalWidth * (1f - curr.scale)
             
-            // 补偿值：每个图标的视觉宽度变化的一半（因为缩放以中心为支点）
+            // 补偿值：每个图标的视觉宽度变化的一半（因为缩放以中心为支点�?
             val compensationForPrev = prevWidthDelta / 2f
             val compensationForCurr = currWidthDelta / 2f
             
@@ -710,20 +710,20 @@ class StatusBarIconScaleHook {
             // 应用偏移（取负值是因为累积的是"释放"的空间，实际要向左移动）
             var targetTranslationX = -accumulatedOffset
             
-            // 边界检查：防止图标溢出容器（主要针对 scale > 1.0 的情况）
+            // 边界检查：防止图标溢出容器（主要针�?scale > 1.0 的情况）
             if (containerWidth > 0) {
                 val currVisualRight = curr.originalLeft + curr.originalWidth * curr.scale / 2f + 
                                       curr.originalWidth / 2f + targetTranslationX
                 val currVisualLeft = curr.originalLeft + curr.originalWidth / 2f - 
                                      curr.originalWidth * curr.scale / 2f + targetTranslationX
                 
-                // 如果右边界超出容器，限制偏移量
+                // 如果右边界超出容器，限制偏移�?
                 if (currVisualRight > containerWidth) {
                     val overflow = currVisualRight - containerWidth
                     targetTranslationX -= overflow
                 }
                 
-                // 如果左边界小于 0，限制偏移量
+                // 如果左边界小�?0，限制偏移量
                 if (currVisualLeft < 0) {
                     targetTranslationX -= currVisualLeft
                 }
@@ -732,7 +732,7 @@ class StatusBarIconScaleHook {
             if (curr.view.translationX != targetTranslationX) {
                 curr.view.translationX = targetTranslationX
                 
-                // 同步更新 ViewState 以保持一致性
+                // 同步更新 ViewState 以保持一致�?
                 val state = getViewState(container, curr.view)
                 if (state != null) {
                     setFloatField(state, "translationX", targetTranslationX)
@@ -796,7 +796,7 @@ class StatusBarIconScaleHook {
 
     /**
      * getSlot() only exists on vivo's own icon views, so probing with getMethod() threw a
-     * NoSuchMethodException — full stack trace included — for every other child, on every pass.
+     * NoSuchMethodException �?full stack trace included �?for every other child, on every pass.
      * The verdict is cached per class, including the "no such method" one.
      */
     private val slotMethods = Collections.synchronizedMap(HashMap<Class<*>, java.lang.reflect.Method?>())
@@ -931,7 +931,7 @@ class StatusBarIconScaleHook {
 
     /**
      * Field lookups are cached per class + name. The previous version walked the class hierarchy
-     * with getDeclaredField() on every single read and write — several times per icon, per status
+     * with getDeclaredField() on every single read and write �?several times per icon, per status
      * bar update.
      */
     private val fieldCache = Collections.synchronizedMap(HashMap<Pair<Class<*>, String>, java.lang.reflect.Field>())
