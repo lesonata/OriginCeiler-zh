@@ -1,4 +1,4 @@
-package dev.unvoid.originceiler
+﻿package dev.unvoid.originceiler
 
 import android.content.Context
 import android.hardware.Sensor
@@ -78,7 +78,7 @@ object KyantGlassLight {
                 drawnOffset = offsetDeg
                 redrawAt = now
                 lightRedrawAt = now
-                KyantGlass.invalidateTracked()
+                KyantGlass.invalidateTrackedForLight()
                 synchronized(listeners) { listeners.toList() }.forEach { runCatching { it() } }
             }
         }
@@ -121,3 +121,4 @@ object KyantGlassLight {
         runCatching { manager?.unregisterListener(listener) }
     }
 }
+

@@ -1,4 +1,4 @@
-package dev.unvoid.originceiler
+﻿package dev.unvoid.originceiler
 
 import android.content.Context
 import android.content.res.Configuration
@@ -286,7 +286,12 @@ object KyantGlass {
 
     private val observerInstalled = AtomicBoolean(false)
     val configLoaded: Boolean get() = observerInstalled.get()
-    private val tracked = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+    /**
+     * P0-2: Tracking info for each glass surface.
+     * hasLightEffect: whether this surface uses light-dependent effects (highlight angle, edge light)
+     */
+    data class TrackInfo(val hasLightEffect: Boolean = false)
+    private val tracked = Collections.synchronizedMap(WeakHashMap<View, TrackInfo>())
     private val listeners = mutableListOf<() -> Unit>()
 
     fun ensureConfig(context: Context) {
@@ -324,8 +329,8 @@ object KyantGlass {
     }
 
     /** Views redrawn whenever a glass setting changes. */
-    fun track(view: View) {
-        tracked[view] = true
+    fun track(view: View, hasLightEffect: Boolean = false) {
+        tracked[view] = TrackInfo(hasLightEffect)
     }
 
     private val backdropMisses = java.util.WeakHashMap<View, Long>()
@@ -347,6 +352,24 @@ object KyantGlass {
 
     fun invalidateTracked() {
         synchronized(tracked) { tracked.keys.toList() }.forEach { it.invalidate() }
+    }
+    
+    /**
+     * P0-2: Invalidate only surfaces with light effects that are currently visible.
+     * Called by KyantGlassLight when the light angle changes.
+     */
+    fun invalidateTrackedForLight() {
+        if (!PerformanceSwitches.isEnabled(PerformanceSwitches.KEY_SW_P02)) {
+            // sw_p02 off: fall back to invalidating all tracked surfaces
+            invalidateTracked()
+            return
+        }
+        // sw_p02 on: only invalidate surfaces that have light effects AND are visible
+        synchronized(tracked) { tracked.entries.toList() }.forEach { (view, info) ->
+            if (info.hasLightEffect && view.isShown) {
+                view.invalidate()
+            }
+        }
     }
 
     fun onConfigChanged(listener: () -> Unit) {
@@ -1251,3 +1274,4 @@ half4 main(float2 coord) {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 }
+

@@ -1,4 +1,4 @@
-package dev.unvoid.originceiler
+﻿package dev.unvoid.originceiler
 
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
@@ -246,3 +246,4 @@ object ScreenBackdropSource {
         }
     }
 }
+

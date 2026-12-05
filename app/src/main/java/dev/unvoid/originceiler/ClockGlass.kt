@@ -1,4 +1,4 @@
-package dev.unvoid.originceiler
+﻿package dev.unvoid.originceiler
 
 import android.content.res.Configuration
 import android.graphics.BitmapShader
@@ -222,3 +222,4 @@ object ClockGlass {
         KyantGlassLight.addListener(refresh)
     }
 }
+

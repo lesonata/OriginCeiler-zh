@@ -1,4 +1,4 @@
-package dev.unvoid.originceiler
+﻿package dev.unvoid.originceiler
 
 import android.graphics.Canvas
 import android.graphics.Outline
@@ -33,6 +33,12 @@ object KyantGlassHook {
 
     fun installLauncher() {
         if (!launcherInstalled.compareAndSet(false, true)) return
+        
+        // P0-4: Check if desktop effects are enabled
+        if (!PerformanceSwitches.isDesktopEffectsEnabled()) {
+            XposedBridge.log("OriginKyantGlass: desktop effects disabled (sw_p04 or safety mode)")
+            return
+        }
         runCatching { KyantGlassTouch.install() }.onFailure { XposedBridge.log("OriginKyantGlass: touch: $it") }
         XposedBridge.hookAllMethods(View::class.java, "onAttachedToWindow", object : XC_MethodHook() {
             override fun afterHookedMethod(param: MethodHookParam) {
@@ -1883,3 +1889,5 @@ object KyantGlassHook {
         outline.radius.takeIf { it > 0f }
     }.getOrNull()
 }
+
+

@@ -1,4 +1,4 @@
-package dev.unvoid.originceiler
+﻿package dev.unvoid.originceiler
 
 import android.content.res.Configuration
 import android.graphics.BlurMaskFilter
@@ -182,6 +182,23 @@ object KyantGlassControls {
         return state.fraction != target || state.press != pressTarget || state.velocity != 0f
     }
 
+    /**
+     * P1-2: Save layer with alpha, but skip if alpha is 255 (no actual blending needed).
+     * Returns the layer save count, or -1 if skipped.
+     */
+    private fun saveLayerAlphaIfNeeded(canvas: Canvas, alpha: Int): Int {
+        if (!PerformanceSwitches.isEnabled(PerformanceSwitches.KEY_SW_P12)) {
+            // sw_p12 off: always use saveLayerAlpha (original behavior)
+            return saveLayerAlphaIfNeeded(canvas, alpha)
+        }
+        // sw_p12 on: skip saveLayerAlpha when alpha is 255
+        return if (alpha < 255) {
+            saveLayerAlphaIfNeeded(canvas, alpha)
+        } else {
+            canvas.save() // Just save state without creating offscreen layer
+        }
+    }
+
     private fun drawToggle(view: View, canvas: Canvas) {
         val state = states.getOrPut(view) { State() }
         val density = view.resources.displayMetrics.density
@@ -202,7 +219,7 @@ object KyantGlassControls {
         val cy = ch / 2f
         val alpha = if (view.isEnabled) 255 else 102
 
-        canvas.saveLayerAlpha(null, alpha)
+        saveLayerAlphaIfNeeded(canvas, alpha)
         rect.set(left, cy - TOGGLE_H * u / 2f, left + TOGGLE_W * u, cy + TOGGLE_H * u / 2f)
         val track = lerpColor(trackColor(dark), accent, f)
         fill.maskFilter = null
@@ -247,7 +264,7 @@ object KyantGlassControls {
         val trackH = 6f * u
         val alpha = if (view.isEnabled) 255 else 102
 
-        canvas.saveLayerAlpha(null, alpha)
+        saveLayerAlphaIfNeeded(canvas, alpha)
         val drawTrack = {
             rect.set(left, cy - trackH / 2f, right, cy + trackH / 2f)
             fill.color = trackColor(dark)
@@ -353,3 +370,4 @@ object KyantGlassControls {
         )
     }
 }
+
