@@ -138,12 +138,24 @@ object ScreenBackdropSource {
         }
     }
 
+    /**
+     * 壁纸捕获缩放比例：25% 以节省内存
+     * 玻璃效果本身有模糊，降采样几乎不影响视觉效果
+     */
+    private const val CAPTURE_SCALE = 0.25f
+    
     private fun captureWallpaper(context: Context, flag: Int? = null): Bitmap? {
         return runCatching {
             val wm = WallpaperManager.getInstance(context) ?: return null
             val dm = context.resources.displayMetrics
-            val targetW = dm.widthPixels.coerceAtLeast(1)
-            val targetH = dm.heightPixels.coerceAtLeast(1)
+            // 使用 25% 分辨率以节省内存（从 ~8MB 降到 ~0.5MB）
+            val scale = when (MemoryOptimizer.currentMemoryLevel) {
+                MemoryOptimizer.MemoryLevel.CRITICAL -> 0.15f  // 极低内存时进一步降低
+                MemoryOptimizer.MemoryLevel.LOW -> 0.20f
+                else -> CAPTURE_SCALE
+            }
+            val targetW = (dm.widthPixels * scale).toInt().coerceAtLeast(1)
+            val targetH = (dm.heightPixels * scale).toInt().coerceAtLeast(1)
 
             // Try getting wallpaper file descriptor first (fastest, high quality)
             val pfd = runCatching {
@@ -224,14 +236,20 @@ object ScreenBackdropSource {
 
     private fun fitToScreen(context: Context, raw: Bitmap): Bitmap {
         val dm = context.resources.displayMetrics
-        val targetW = dm.widthPixels.coerceAtLeast(1)
-        val targetH = dm.heightPixels.coerceAtLeast(1)
+        // 使用 25% 分辨率
+        val scale = when (MemoryOptimizer.currentMemoryLevel) {
+            MemoryOptimizer.MemoryLevel.CRITICAL -> 0.15f
+            MemoryOptimizer.MemoryLevel.LOW -> 0.20f
+            else -> CAPTURE_SCALE
+        }
+        val targetW = (dm.widthPixels * scale).toInt().coerceAtLeast(1)
+        val targetH = (dm.heightPixels * scale).toInt().coerceAtLeast(1)
         if (raw.width == targetW && raw.height == targetH) return raw
         val scaled = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-        val scale = maxOf(targetW / raw.width.toFloat(), targetH / raw.height.toFloat())
+        val scaleRatio = maxOf(targetW / raw.width.toFloat(), targetH / raw.height.toFloat())
         val matrix = Matrix().apply {
-            postScale(scale, scale)
-            postTranslate((targetW - raw.width * scale) / 2f, (targetH - raw.height * scale) / 2f)
+            postScale(scaleRatio, scaleRatio)
+            postTranslate((targetW - raw.width * scaleRatio) / 2f, (targetH - raw.height * scaleRatio) / 2f)
         }
         Canvas(scaled).drawBitmap(raw, matrix, filterPaint)
         return scaled

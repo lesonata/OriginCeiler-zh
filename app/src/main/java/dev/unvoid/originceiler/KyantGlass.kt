@@ -635,32 +635,74 @@ half4 main(float2 coord) {
      * The two int buffers are kept per thread and only grown: a backdrop capture is a whole
      * display frame, so allocating (and zero-filling) a few megabytes twice per capture turned a
      * periodic refresh into steady memory-bandwidth traffic and GC pressure.
+     * 
+     * 优化：限制最大缓冲区大小，超过时使用降采样
      */
     fun blurSoftware(source: Bitmap, radius: Float): Bitmap {
-        val w = source.width
-        val h = source.height
+        var w = source.width
+        var h = source.height
+        var workBitmap = source
+        
+        // 检查是否需要降采样
+        val scale = MemoryOptimizer.getBlurDownsampleScale(w, h)
+        if (scale < 1f) {
+            val newW = (w * scale).toInt().coerceAtLeast(1)
+            val newH = (h * scale).toInt().coerceAtLeast(1)
+            workBitmap = Bitmap.createScaledBitmap(source, newW, newH, true)
+            w = newW
+            h = newH
+        }
+        
         val size = w * h
         val scratch = blurScratch.get()
-        if (scratch.pixels.size < size) {
-            scratch.pixels = IntArray(size)
-            scratch.scratch = IntArray(size)
-        }
+        scratch.ensureCapacity(size)
         val pixels = scratch.pixels
         val scratchPixels = scratch.scratch
-        source.getPixels(pixels, 0, w, 0, 0, w, h)
-        val sigma = radius * 0.57735f + 0.5f
+        workBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        
+        // 如果使用了临时缩放的 bitmap，释放它
+        if (workBitmap !== source) {
+            workBitmap.recycle()
+        }
+        
+        val sigma = radius * scale * 0.57735f + 0.5f  // 半径也要按比例缩小
         for (box in gaussBoxes(sigma)) {
             val r = (box - 1) / 2
             if (r < 1) continue
             boxPass(pixels, scratchPixels, w, h, r, horizontal = true)
             boxPass(scratchPixels, pixels, w, h, r, horizontal = false)
         }
-        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        
+        val blurred = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        
+        // 如果做了降采样，需要放大回原尺寸
+        return if (scale < 1f) {
+            val result = Bitmap.createScaledBitmap(blurred, source.width, source.height, true)
+            blurred.recycle()
+            result
+        } else {
+            blurred
+        }
     }
 
     private class BlurScratch {
         var pixels = IntArray(0)
         var scratch = IntArray(0)
+        
+        /** 确保容量足够，但不超过最大限制 */
+        fun ensureCapacity(size: Int) {
+            val cappedSize = size.coerceAtMost(MemoryOptimizer.MAX_BLUR_SCRATCH_PIXELS)
+            if (pixels.size < cappedSize) {
+                pixels = IntArray(cappedSize)
+                scratch = IntArray(cappedSize)
+            }
+        }
+        
+        /** 低内存时释放缓冲区 */
+        fun trim() {
+            pixels = IntArray(0)
+            scratch = IntArray(0)
+        }
     }
 
     private val blurScratch = object : ThreadLocal<BlurScratch>() {

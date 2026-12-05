@@ -181,6 +181,29 @@ object PerformanceSwitches {
         }
     }
     
+    // ---------------------------------------------------------------- Memory-based auto-downgrade
+    
+    @Volatile private var memoryDowngraded = false
+    
+    /**
+     * 低内存时自动降级所有玻璃效果
+     * 由 MemoryOptimizer 调用
+     */
+    fun downgradeForMemory(tier: GlassTier) {
+        downgradeAllSurfaces(tier)
+        memoryDowngraded = true
+    }
+    
+    /**
+     * 内存恢复后还原用户设置
+     */
+    fun restoreFromMemoryDowngrade() {
+        if (memoryDowngraded) {
+            restoreUserTiers()
+            memoryDowngraded = false
+        }
+    }
+    
     // ---------------------------------------------------------------- P0-5: Desktop safety mode
     
     @Volatile var desktopSafetyModeActive = false

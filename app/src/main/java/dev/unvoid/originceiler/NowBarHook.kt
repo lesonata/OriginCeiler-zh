@@ -990,7 +990,7 @@ object NowBarHook {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 gestureMode = 0
-                velocity?.recycle()
+                MemoryOptimizer.recycleVelocityTracker(velocity)
                 velocity = null
                 // Our capsules sit under the stack: let their touches through.
                 if (hitsCapsule(event.rawX, event.rawY)) {
@@ -1007,7 +1007,7 @@ object NowBarHook {
                 gestureMode = 1
                 downX = event.rawX
                 downY = event.rawY
-                velocity = VelocityTracker.obtain().also { it.addMovement(event) }
+                velocity = MemoryOptimizer.obtainVelocityTracker().also { it.addMovement(event) }
                 return false
             }
             MotionEvent.ACTION_MOVE -> {
@@ -1051,7 +1051,7 @@ object NowBarHook {
                     return false
                 }
                 val v = velocity?.let { it.addMovement(event); it.computeCurrentVelocity(1000); it.yVelocity } ?: 0f
-                velocity?.recycle(); velocity = null
+                MemoryOptimizer.recycleVelocityTracker(velocity); velocity = null
                 val fling = v < -900f * d
                 val fold = event.actionMasked == MotionEvent.ACTION_UP && (fling || rowsFold > 0.33f)
                 setRowsFold(if (fold) 1f else 0f, animate = true)

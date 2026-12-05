@@ -1,11 +1,18 @@
 package dev.unvoid.originceiler
 
 import android.app.Application
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import java.util.concurrent.TimeUnit
 
 class OriginIconsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        
+        // 初始化内存优化器
+        MemoryOptimizer.initMemoryMonitor(this)
+        MemoryOptimizer.initBatteryMonitor(this)
+        
         Thread { LsposedScopeSync.sync(applicationInfo.sourceDir) }.start()
         // 应用启动时不再为「BlueLM 俄语化」拉一次 su 去读设置、也不再预解压 Whisper 模型：
         // 该功能已下线，这两步每次冷启动都要起一个 root shell，纯属浪费电。

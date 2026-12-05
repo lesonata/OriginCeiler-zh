@@ -74,6 +74,7 @@ internal class FreestyleGalleryView(
     private var scrollY = 0f
     private var contentHeight = 0f
     private val scroller = OverScroller(context)
+    // 使用 MemoryOptimizer 的 VelocityTracker 复用池
     private var velocity: VelocityTracker? = null
 
     private val scrim = Paint()
@@ -480,8 +481,8 @@ internal class FreestyleGalleryView(
                 downX = event.x; downY = event.y; lastY = event.y
                 moved = false
                 draggingSheet = false
-                velocity?.recycle()
-                velocity = VelocityTracker.obtain().also { it.addMovement(event) }
+                MemoryOptimizer.recycleVelocityTracker(velocity)
+                velocity = MemoryOptimizer.obtainVelocityTracker().also { it.addMovement(event) }
                 pressed = if (event.y >= top + 84f * d) hits.firstOrNull { it.rect.contains(event.x, event.y) } else null
                 invalidate()
             }
@@ -530,12 +531,12 @@ internal class FreestyleGalleryView(
                     scroller.fling(0, scrollY.toInt(), 0, (-vy).toInt(), 0, 0, 0, maxScroll().toInt())
                     postInvalidateOnAnimation()
                 }
-                velocity?.recycle(); velocity = null
+                MemoryOptimizer.recycleVelocityTracker(velocity); velocity = null
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
                 pressed = null
-                velocity?.recycle(); velocity = null
+                MemoryOptimizer.recycleVelocityTracker(velocity); velocity = null
                 invalidate()
             }
         }

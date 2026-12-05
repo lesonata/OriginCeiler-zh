@@ -134,6 +134,23 @@ class CircleToSearchHook : IXposedHookLoadPackage {
     private val mainHandler by lazy(LazyThreadSafetyMode.NONE) {
         Handler(Looper.getMainLooper())
     }
+    
+    /** 在目标进程中初始化内存优化器 */
+    private fun initMemoryOptimizerInProcess(classLoader: ClassLoader) {
+        XposedBridge.hookAllMethods(
+            Class.forName("android.app.Instrumentation", false, classLoader),
+            "callApplicationOnCreate",
+            object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val app = param.args[0] as? Application ?: return
+                    runCatching {
+                        MemoryOptimizer.initMemoryMonitor(app)
+                        MemoryOptimizer.initBatteryMonitor(app)
+                    }
+                }
+            }
+        )
+    }
 
     override fun handleLoadPackage(loadPackageParam: XC_LoadPackage.LoadPackageParam) {
         // 安全模式：一条系统属性就能让整个模块停摆，不需要进 LSPosed 也能把手机救回来�?
@@ -153,6 +170,9 @@ class CircleToSearchHook : IXposedHookLoadPackage {
     }
 
     private fun handleLoadPackageInner(loadPackageParam: XC_LoadPackage.LoadPackageParam) {
+        // 在系统进程中初始化内存优化器（通过 Application 钩子）
+        runCatching { initMemoryOptimizerInProcess(loadPackageParam.classLoader) }
+        
         // OriginUI dialogs are bundled into every app: style them wherever the module is loaded.
         runCatching { KyantGlassDialogs.install(loadPackageParam.classLoader) }
             .onFailure(XposedBridge::log)
